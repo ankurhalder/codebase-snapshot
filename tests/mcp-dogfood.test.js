@@ -66,7 +66,7 @@ function writeFixture(t) {
   return root;
 }
 
-test("all 26 MCP tools answer coherently about one snapshot", async (t) => {
+test("all 27 MCP tools answer coherently about one snapshot", async (t) => {
   const root = writeFixture(t);
   const context = contextFor(root);
 
@@ -88,6 +88,7 @@ test("all 26 MCP tools answer coherently about one snapshot", async (t) => {
     ["snapshot_stats", {}],
     ["snapshot_review", { paths: ["src/user.ts"] }],
     ["snapshot_diff_context", { paths: ["src/user.ts"] }],
+    ["snapshot_impact", { paths: ["src/user.ts"] }],
     ["snapshot_symbol", { name: "getUser" }],
     ["snapshot_context", { files: ["src/user.ts"], symbols: ["getUser"] }],
     ["snapshot_query", { symbol: "getUser" }],

@@ -108,8 +108,11 @@ const DESCRIPTIONS = {
     "Install with npm, yarn, pnpm or bun, or run it with npx. Node 18+. A global install gives " +
     "you the short `snapshot` command.",
   cli:
-    "Every command and option: generate, validate, report, setup, init, explain, diff, describe " +
-    "and skill, with their defaults and exit codes.",
+    "Every command and option: generate, validate, report, impact, setup, init, explain, diff, " +
+    "describe and skill, with their defaults and exit codes.",
+  impact:
+    "A verified change-impact report from the existing snapshot: reverse imports, per-hop " +
+    "evidence, candidate tests and the limits of the answer.",
   configuration:
     "Every setting and its default: byte budgets, the 25 auto-detected presets, artifacts, " +
     "hooks, ignore rules and secret handling.",
@@ -126,9 +129,9 @@ const DESCRIPTIONS = {
     "snapshot_answer turns one question into cited, line-numbered windows inside a token budget, " +
     "and names every planned file that did not fit.",
   tools:
-    "All 26 MCP tools in one reference: what each answers, its cost class, and a call it accepts, " +
+    "All 27 MCP tools in one reference: what each answers, its cost class, and a call it accepts, " +
     "from status and search to the planner, review and health.",
-  mcp:    "Serve a repository to Claude, Cursor or any MCP client: 26 tools and snapshot:// " +
+  mcp:    "Serve a repository to Claude, Cursor or any MCP client: 27 tools and snapshot:// " +
     "resources, so an agent reads the one part it needs instead of all of them.",
   health:
     "Audit a generated snapshot: part hashes, artifact claims, unmasked secrets, host paths, " +

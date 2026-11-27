@@ -87,7 +87,7 @@ async function call(name, args, context) {
   return tool.handler(args, context);
 }
 
-test("exposes exactly the 26 documented tools", () => {
+test("exposes exactly the 27 documented tools", () => {
   assert.deepEqual([...tools.keys()], [
     "snapshot_status",
     "snapshot_health",
@@ -103,6 +103,7 @@ test("exposes exactly the 26 documented tools", () => {
     "snapshot_stats",
     "snapshot_review",
     "snapshot_diff_context",
+    "snapshot_impact",
     "snapshot_symbol",
     "snapshot_context",
     "snapshot_query",

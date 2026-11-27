@@ -1,4 +1,4 @@
-# Migrating to 0.20.13
+# Migrating to 0.20.14
 
 Nothing was removed. Every command, flag, config key and MCP tool that existed in 0.12.14 still
 works. This page maps what was added and the behaviour changes that matter when upgrading an old
@@ -54,7 +54,7 @@ stdio is still the default. `--http` adds Streamable HTTP with a bearer token an
 bind; `--no-auth` is refused on a non-loopback bind. The page and the MCP endpoint can share
 one port with `serve`.
 
-## 0.18.0 to 0.20.13: what changed
+## 0.18.0 to 0.20.14: what changed
 
 | Change | Since | Why it matters |
 | :--- | :--- | :--- |
@@ -64,6 +64,7 @@ one port with `serve`.
 | `health` skips a secret check in linear time | 0.20.3 | A large skipped-secret set no longer re-reads the snapshot per token. |
 | Security hardening across CLI, scanner, redaction, MCP, serve and remote | 0.20.4-0.20.12 | CodeQL, audit and live-verdict findings: path confinement, redaction continuations, rate limiting, 413 flushing, part-size caps, IPv6 remote parsing, git/walk parity and clone cleanup. |
 | MCP 2026-07-28 transport conformance | 0.20.13 | Required HTTP routing headers and header/body agreement, cache hints on every cacheable result, `-32602` for a missing modern resource, and stateless handling of `mcp-session-id`. Official v2 client tests cover modern stdio and HTTP. |
+| Verified change impact | 0.20.14 | `impact --diff` / `--paths`, transitive reverse imports with per-hop evidence, candidate tests and explicit unresolved/truncated states; `snapshot_impact` is the read-only MCP equivalent. |
 
 ## Behaviour changes to know
 

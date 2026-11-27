@@ -43,6 +43,7 @@ test("every tool that reads a snapshot accepts the directory it was generated in
     "snapshot_validate",
     "snapshot_locate",
     "snapshot_dependents",
+    "snapshot_impact",
     "snapshot_read",
     "snapshot_explain",
   ];

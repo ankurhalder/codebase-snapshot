@@ -4202,6 +4202,18 @@ export { explainPath, renderExplainText } from "./explain.js";
 export type { ExplainResult } from "./explain.js";
 export { compareManifests, loadManifest, renderDiffText } from "./diff.js";
 export type { ManifestDiff } from "./diff.js";
+export { computeImpact, resolveImpactChanges, renderImpactText } from "./impact.js";
+export type {
+  ImpactAffectedFile,
+  ImpactBase,
+  ImpactChangedFile,
+  ImpactChangeRequest,
+  ImpactChanges,
+  ImpactInput,
+  ImpactReport,
+  ImpactTestFile,
+  ImpactUnresolvedImport,
+} from "./impact.js";
 export { stripJsonComments } from "./ast/structured.js";
 export { appendGitignoreEntries, gitignorePath } from "./gitignore.js";
 export { runInit } from "./wizard/init.js";

@@ -125,6 +125,16 @@ do not assume the repository is broken.
      parts, the partial files and the fingerprint, so do not rewrite it by hand — \`validate\`
      fails when it was edited.
 
+## Reviewing a change
+
+When the user asks what a change could affect, and a snapshot already exists, run
+\`npx ${PACKAGE_NAME}@latest impact --diff <ref> --format json\` instead of guessing from filenames.
+The report gives each changed path, the reverse-import chain with the exact specifier for every
+hop, and candidate tests. It is built from the snapshot, so it never sees a file the snapshot
+excluded, and it says when a changed path is missing or the result was truncated. Raise \`--depth\`
+(default 3) only when the user needs a wider blast radius; read the source before claiming a
+runtime break. For an agent with MCP, use \`snapshot_impact\` with \`base\` or \`paths\`.
+
 ## Project types
 
 Detection is automatic and covers Next.js, Nuxt, SvelteKit, Remix, Astro, Angular, Solid,
@@ -172,7 +182,7 @@ diff, and the commit, are then yours.
 ## When the client speaks MCP
 
 If the agent runs inside an MCP client, \`npx ${PACKAGE_NAME}@latest mcp\` serves this repository
-as 26 tools over stdio instead of shelling out. Its reads come from the snapshot rather than
+as 27 tools over stdio instead of shelling out. Its reads come from the snapshot rather than
 the working tree, so excluded files and redacted values never reach the context. Use
 \`snapshot_locate\` before \`snapshot_read\`, and \`snapshot_validate\` before trusting a snapshot
 from an earlier session.

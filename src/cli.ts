@@ -3,6 +3,7 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { parseArgs } from "node:util";
 import { compareManifests, loadManifest, renderDiffText } from "./diff.js";
+import { computeImpact, renderImpactText, resolveImpactChanges } from "./impact.js";
 import { explainPath, renderExplainText } from "./explain.js";
 import {
   ARTIFACT_NAMES,
@@ -85,6 +86,7 @@ type Command =
   | "validate"
   | "health"
   | "report"
+  | "impact"
   | "init"
   | "setup"
   | "explain"
@@ -101,6 +103,7 @@ const COMMAND_ALIASES = new Map<string, Command>([
   ["check", "validate"],
   ["health", "health"],
   ["report", "report"],
+  ["impact", "impact"],
   ["init", "init"],
   ["setup", "setup"],
   ["explain", "explain"],
@@ -118,6 +121,7 @@ const COMMAND_ARITY: Record<Command, number> = {
   validate: 0,
   health: 0,
   report: 0,
+  impact: 0,
   init: 0,
   setup: 0,
   explain: 1,
@@ -162,6 +166,10 @@ export const CLI_OPTIONS = {
   "no-update-check": { type: "boolean" },
   "install-hook": { type: "boolean" },
   "changed-since": { type: "string" },
+  diff: { type: "string" },
+  paths: { type: "string" },
+  depth: { type: "string" },
+  "max-results": { type: "string" },
   "with-dependents": { type: "boolean" },
   staged: { type: "boolean" },
   skeleton: { type: "boolean" },
@@ -222,6 +230,7 @@ Commands:
   health               Audit a snapshot for leaks, lies and wasted tokens (--strict, --format json)
   init                 Generate a starter snapshot.config file
   report               Print codebase health, layer metrics, and secret audit
+  impact               Report changed files, transitive importers, and candidate tests
   explain <path>       Show how one path would be treated: layer, kind, part, skips
   diff <a> <b>         Compare two snapshots (directories or manifest.json files)
   describe             Print the machine-readable contract (--format json for agents)
@@ -307,6 +316,12 @@ Options:
   --all-members                 Audit every snapshot a --workspace run wrote
   --deep                        Replay every full body against the source on disk
 
+  impact only:
+  --diff <ref>                  Compare the working tree against this git ref
+  --paths <a,b>                 Treat these repository-relative paths as the change
+  --depth <n>                   Reverse-import hops to follow (default: 3, max: 8)
+  --max-results <n>             Cap affected files (default: 200, max: 1000)
+
   skill only:
   --install                     Write the skill into the repository instead of printing
   --target <name>               claude | cursor | all (default: all)
@@ -389,6 +404,14 @@ interface ParsedInvocation {
   installHook?: boolean;
   /** Only files changed since this git ref. */
   changedSince?: string;
+  /** `impact`: compare the working tree against this git ref. */
+  diff?: string;
+  /** `impact`: explicit repository-relative paths to treat as the change. */
+  paths?: string[];
+  /** `impact`: reverse-import hops to follow. */
+  depth?: number;
+  /** `impact`: cap on affected files. */
+  maxResults?: number;
   /** Only files staged for the next commit. */
   staged?: boolean;
   /** With the two above: also include the files that import a changed one. */
@@ -720,6 +743,53 @@ export function parseCliArgs(argv: string[]): ParsedInvocation {
     throw new UsageError(`--format must be "text" or "json", received "${rawFormat}".`);
   }
 
+  const rawDiff = values.diff === undefined ? undefined : String(values.diff).trim();
+  if (rawDiff !== undefined && rawDiff.startsWith("-")) {
+    throw new UsageError(
+      `--diff expects a git ref, not an option (received "${rawDiff}"). Name a branch, tag, or commit.`
+    );
+  }
+  const rawPaths = values.paths === undefined ? undefined : String(values.paths);
+  const paths =
+    rawPaths === undefined
+      ? undefined
+      : rawPaths
+          .split(",")
+          .map((item) => item.trim())
+          .filter((item) => item.length > 0);
+  if (paths !== undefined && paths.length === 0) {
+    throw new UsageError("--paths expects at least one repository-relative path.");
+  }
+  for (const item of paths ?? []) {
+    const normalized = item.replace(/\\/g, "/").replace(/^\.\/+/, "");
+    if (
+      normalized.length === 0 ||
+      normalized.startsWith("/") ||
+      /^[A-Za-z]:\//.test(normalized) ||
+      normalized.split("/").includes("..")
+    ) {
+      throw new UsageError(
+        `--paths accepts repository-relative paths only; "${item}" is absolute or escapes the repository.`
+      );
+    }
+  }
+  if (command === "impact") {
+    if (rawDiff !== undefined && paths !== undefined) {
+      throw new UsageError("impact accepts either --diff <ref> or --paths <a,b>, not both.");
+    }
+    if (rawDiff === undefined && paths === undefined) {
+      throw new UsageError("impact needs --diff <ref> or --paths <a,b>.");
+    }
+  }
+  const depth = parseCountOption(values.depth as string | undefined, "depth", 1);
+  if (depth !== undefined && depth > 8) {
+    throw new UsageError(`--depth must be at most 8, received ${depth}.`);
+  }
+  const maxResults = parseCountOption(values["max-results"] as string | undefined, "max-results", 1);
+  if (maxResults !== undefined && maxResults > 1000) {
+    throw new UsageError(`--max-results must be at most 1000, received ${maxResults}.`);
+  }
+
   // An unusable discovery mode is a usage error naming the three valid values:
   // silently falling back to `auto` would turn the escape hatch into a no-op for
   // exactly the user who needs it.
@@ -890,6 +960,10 @@ export function parseCliArgs(argv: string[]): ParsedInvocation {
     noUpdateCheck: values["no-update-check"] === true,
     installHook: values["install-hook"] === true,
     changedSince: values["changed-since"] === undefined ? undefined : String(values["changed-since"]),
+    diff: rawDiff,
+    paths,
+    depth,
+    maxResults,
     // `undefined` when the flag was not given, never `false`.
     //
     // `resolveConfig` reads these as `cliOptions.x ?? config.x`, so a `false` here is an
@@ -2370,6 +2444,36 @@ async function runCommand(argv: string[]): Promise<number> {
     // Reading the manifest is the whole job, so a readable, well-shaped manifest
     // is a success. Whether the snapshot is still true is `validate`'s answer.
     return 0;
+  }
+
+  if (invocation.command === "impact") {
+    const snapshotDir = path.resolve(resolved.cwd, resolved.outDir);
+    const manifestPath = path.join(snapshotDir, "manifest.json");
+    if (!fs.existsSync(manifestPath)) {
+      return fail(
+        invocation.format,
+        `Manifest not found at ${manifestPath}. Run generate first, then impact.`
+      );
+    }
+    try {
+      const manifest = loadManifest(manifestPath);
+      const changes = resolveImpactChanges(resolved.cwd, {
+        ...(invocation.diff === undefined ? {} : { diff: invocation.diff }),
+        ...(invocation.paths === undefined ? {} : { paths: invocation.paths }),
+      });
+      const report = computeImpact({
+        manifest,
+        cwd: resolved.cwd,
+        changes,
+        manifestPath,
+        ...(invocation.depth === undefined ? {} : { depth: invocation.depth }),
+        ...(invocation.maxResults === undefined ? {} : { maxResults: invocation.maxResults }),
+      });
+      emit(invocation.format, report, () => info(renderImpactText(report)));
+      return 0;
+    } catch (err) {
+      return fail(invocation.format, (err as Error).message);
+    }
   }
 
   if (invocation.command === "explain") {

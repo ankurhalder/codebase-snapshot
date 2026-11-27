@@ -1,6 +1,6 @@
 # MCP tools
 
-The server exposes 26 tools. This page is the reference: what each answers, what it costs, and one
+The server exposes 27 tools. This page is the reference: what each answers, what it costs, and one
 call you can send as it stands. [MCP](mcp.md) covers the transports and the protocol; this page is
 the catalogue.
 
@@ -127,6 +127,15 @@ Every tool is read-only unless it says **writes**. Cost is the class `tools/list
   ```json
   { "name": "snapshot_review", "arguments": { "paths": ["src/mcp/tools.ts"] } }
   ```
+- **`snapshot_impact`** — medium, read-only. The reverse-import closure of a change: each changed
+  file, the importers at every hop with the exact specifier that produced the edge, and the tests
+  that directly import a changed or affected file. Uses the snapshot's resolver, so tsconfig aliases
+  resolve; names unresolved imports and truncation instead of implying a complete answer. Never
+  writes or regenerates.
+  ```json
+  { "name": "snapshot_impact", "arguments": { "base": "main", "depth": 3, "maxResults": 200 } }
+  ```
+  Pass `paths` instead of `base` to name the change directly.
 - **`snapshot_diff_context`** — medium, read-only. A changed file's head plus the files that import
   it, within a token budget.
   ```json

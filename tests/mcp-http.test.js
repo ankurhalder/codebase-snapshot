@@ -260,7 +260,7 @@ test("/metrics counts every refusal and the rate limit it applies", async (t) =>
   assert.match(text, /snapshot_requests_rate_limited_total \d+\n/);
   const rateLimited = Number(/snapshot_requests_rate_limited_total (\d+)/.exec(text)[1]);
   assert.equal(rateLimited, limited, "the counter matches the 429 responses");
-  assert.match(text, /snapshot_tools 26\n/);
+  assert.match(text, /snapshot_tools 27\n/);
   assert.match(text, /snapshot_requests_by_method_total\{method="DELETE"\} 1\n/);
 });
 

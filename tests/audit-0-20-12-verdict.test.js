@@ -139,9 +139,9 @@ test("the describe contract reports real artifact defaults and option types", ()
   for (const name of ["prompt", "diff", "log", "tokenTree"]) assert.match(skip.summary, new RegExp(name));
 });
 
-test("only snapshot_generate is writable among the 26 tools", () => {
+test("only snapshot_generate is writable among the 27 tools", () => {
   const tools = buildTools();
-  assert.equal(tools.length, 26);
+  assert.equal(tools.length, 27);
   assert.equal(tools.filter((tool) => tool.annotations.readOnlyHint === false).map((tool) => tool.name).join(","), "snapshot_generate");
 });
 

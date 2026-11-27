@@ -352,6 +352,16 @@ export function buildAgentContract(): AgentContract {
         exits: [0, 1],
       },
       {
+        name: "impact",
+        aliases: [],
+        summary:
+          "Report the changed files, their transitive importers and candidate tests from the " +
+          "existing snapshot. Use --diff <ref> for a git change or --paths <a,b> for explicit " +
+          "paths; the report never regenerates the snapshot.",
+        positionals: [],
+        exits: [0, 1, 2],
+      },
+      {
         name: "setup",
         aliases: [],
         summary:
@@ -450,6 +460,38 @@ export function buildAgentContract(): AgentContract {
         default: "snapshot",
         appliesTo: optionAppliesTo("out-dir"),
         summary: "Where the snapshot is written. Must not be the repo root or a directory the tool did not create.",
+      },
+      {
+        flag: "--diff",
+        type: "string",
+        default: null,
+        appliesTo: optionAppliesTo("diff"),
+        summary:
+          "impact only: compare the working tree against this git ref. The set includes committed, " +
+          "staged, unstaged and untracked changes relative to the ref.",
+      },
+      {
+        flag: "--paths",
+        type: "string",
+        default: null,
+        appliesTo: optionAppliesTo("paths"),
+        summary:
+          "impact only: comma-separated repository-relative paths to treat as the change. Mutually " +
+          "exclusive with --diff.",
+      },
+      {
+        flag: "--depth",
+        type: "number",
+        default: 3,
+        appliesTo: optionAppliesTo("depth"),
+        summary: "impact only: reverse-import hops to follow, 1-8 (default 3).",
+      },
+      {
+        flag: "--max-results",
+        type: "number",
+        default: 200,
+        appliesTo: optionAppliesTo("max-results"),
+        summary: "impact only: maximum affected files, 1-1000 (default 200).",
       },
       {
         flag: "--max-part-bytes",

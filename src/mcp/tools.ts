@@ -1,5 +1,5 @@
 /**
- * The 26 tools this server exposes.
+ * The 27 tools this server exposes.
  *
  * Each one answers a question an agent actually asks, and nothing else: what is here, what would
  * be here, make it, is it still true, where is it, show me, why is it missing. A tool that does
@@ -21,6 +21,7 @@ import { planForQuestion } from "./retrieval.js";
 import { renderExplainText } from "../explain.js";
 import type { ExplainResult } from "../explain.js";
 import { buildImportResolver, resolveSafeOutputDirs, resolveSpecifier, tsconfigPathsFor } from "../index.js";
+import { computeImpact, renderImpactText, resolveImpactChanges } from "../impact.js";
 
 /** One search reads at most this many bytes of part text. */
 const MAX_SEARCH_BYTES = 4 * 1024 * 1024;
@@ -152,7 +153,7 @@ const ROOT_PROPERTY = {
  *
  * Every read tool takes it, not just `snapshot_generate`. Without it a snapshot generated into
  * a custom directory — the one thing `generate` lets a caller choose — could not be inspected by
- * a single one of the 26 tools: `snapshot_generate` wrote it, and everything else looked in
+ * a single one of the 27 tools: `snapshot_generate` wrote it, and everything else looked in
  * the configured directory and reported "there is no snapshot manifest here".
  */
 const OUT_DIR_PROPERTY = {
@@ -1443,6 +1444,102 @@ const diffContextTool: ToolSpec = {
         ...(response.clipped ? { clippedAtBytes: MAX_RESULT_BYTES } : {}),
       },
     };
+  },
+};
+
+const impactTool: ToolSpec = {
+  name: "snapshot_impact",
+  title: "Impact of a change",
+  description:
+    "Report the changed files, their transitive importers and candidate tests from the existing " +
+    "snapshot. Provide repository-relative paths or a git base. The report reuses the snapshot's " +
+    "inclusion policy and import resolver; it never regenerates the snapshot. Read-only.",
+  inputSchema: {
+    type: "object",
+    properties: {
+      paths: {
+        type: "array",
+        items: { type: "string" },
+        description: "Repository-relative paths to treat as the change.",
+      },
+      base: {
+        type: "string",
+        description:
+          "Git ref to compare the working tree against. Mutually exclusive with paths.",
+      },
+      depth: {
+        type: "integer",
+        minimum: 1,
+        maximum: 8,
+        default: 3,
+        description: "Reverse-import hops to follow (default 3).",
+      },
+      maxResults: {
+        type: "integer",
+        minimum: 1,
+        maximum: 1000,
+        default: 200,
+        description: "Maximum affected files to return (default 200).",
+      },
+      root: ROOT_PROPERTY,
+      outDir: OUT_DIR_PROPERTY,
+    },
+    additionalProperties: false,
+  },
+  outputSchema: {
+    type: "object",
+    properties: {
+      changed: { type: "array", items: { type: "object" } },
+      affected: { type: "array", items: { type: "object" } },
+      tests: { type: "array", items: { type: "object" } },
+      unresolved: { type: "array", items: { type: "object" } },
+      warnings: { type: "array", items: { type: "string" } },
+      truncated: { type: "boolean" },
+      snapshot: { type: "object" },
+    },
+  },
+  annotations: READ_ONLY,
+  async handler(args, context) {
+    const prepared = await prepare(args, context, outDirOverride(args));
+    if (!prepared.ok) return prepared.outcome;
+    const read = readManifest(prepared.workspace);
+    if (!read.ok) return failure(read.message);
+
+    const requestedPaths = Array.isArray(args.paths)
+      ? args.paths.filter((item): item is string => typeof item === "string")
+      : undefined;
+    const base = typeof args.base === "string" ? args.base.trim() : undefined;
+    if (requestedPaths !== undefined && requestedPaths.length === 0) {
+      return failure('"paths" must not be empty.');
+    }
+    if (requestedPaths !== undefined && base !== undefined) {
+      return failure('Pass either "paths" or "base", not both.');
+    }
+    if (requestedPaths === undefined && base === undefined) {
+      return failure('Provide "paths" or "base".');
+    }
+
+    let changes;
+    try {
+      changes = resolveImpactChanges(prepared.workspace.root, {
+        ...(base === undefined ? {} : { diff: base }),
+        ...(requestedPaths === undefined ? {} : { paths: requestedPaths }),
+      });
+    } catch (error) {
+      return failure(error instanceof Error ? error.message : String(error));
+    }
+
+    const depth = typeof args.depth === "number" ? Math.floor(args.depth) : 3;
+    const maxResults = typeof args.maxResults === "number" ? Math.floor(args.maxResults) : 200;
+    const report = computeImpact({
+      manifest: read.manifest,
+      cwd: prepared.workspace.root,
+      changes,
+      manifestPath: read.file,
+      depth,
+      maxResults,
+    });
+    return { text: renderImpactText(report), structured: report as unknown as JsonObject };
   },
 };
 
@@ -3396,6 +3493,7 @@ const TOOL_COSTS: Record<string, ToolCost> = {
   snapshot_stats: "cheap",
   snapshot_review: "expensive",
   snapshot_diff_context: "medium",
+  snapshot_impact: "medium",
   snapshot_symbol: "medium",
   snapshot_context: "medium",
   snapshot_query: "cheap",
@@ -3426,6 +3524,7 @@ export function buildTools(): McpTool[] {
     statsTool,
     reviewTool,
     diffContextTool,
+    impactTool,
     symbolTool,
     contextTool,
     queryTool,

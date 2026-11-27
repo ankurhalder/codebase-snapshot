@@ -32,6 +32,22 @@ Sets the project up — config, npm scripts, devDependency, `.gitignore`, instal
 with no prompts. It keeps an existing config, and `--no-install` avoids touching the lockfile.
 `setup` is the same operation as a command word.
 
+### Reviewing a change
+
+Once a snapshot exists, `impact` answers the question a reviewer actually has without reading the
+whole repository again:
+
+```bash
+npx codebase-snapshot impact --diff main --format json
+```
+
+It reports changed files, the reverse-import closure with the exact specifier for each hop, and the
+tests that directly import a changed or affected file. It uses the snapshot's own resolver, so
+`tsconfig` aliases resolve; it never rescans the repository. `changed[]` says whether each path is
+in the snapshot, `unresolved[]` names imports that did not resolve, and `truncated` says the walk
+hit `--max-results`. For an explicit list instead of a git diff, use `--paths src/a.ts,src/b.ts`.
+The MCP equivalent is `snapshot_impact` with `base` or `paths`.
+
 ### Do not rely on the bare command
 
 ```bash
@@ -115,7 +131,7 @@ devDependency and the `.gitignore` entries for the snapshot directory, and nothi
 
 ## When the client speaks MCP
 
-`codebase-snapshot mcp` serves the repository to a Model Context Protocol client over stdio: 26
+`codebase-snapshot mcp` serves the repository to a Model Context Protocol client over stdio: 27
 tools, `snapshot://` resources and seven prompts. Prefer it over shelling out when the agent already
 has an MCP connection, for two reasons that are properties of the design rather than of the wiring:
 

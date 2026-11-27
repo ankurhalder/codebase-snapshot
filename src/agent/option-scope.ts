@@ -17,6 +17,7 @@ export type CommandName =
   | "validate"
   | "health"
   | "report"
+  | "impact"
   | "init"
   | "setup"
   | "explain"
@@ -136,6 +137,23 @@ export const COMMAND_OPTION_SCOPE: Record<CommandName, readonly string[]> = {
   // The health audit resolves the config only to find the output directory; --strict decides the
   // exit code, and every other setting would be a promise the command does not keep.
   health: ["cwd", "out-dir", "format", "strict", "all-members", "deep", "no-update-check", "help"],
+  // `impact` reads the existing manifest and the working tree. It deliberately takes no
+  // generation settings: accepting one would imply the report regenerated or re-scoped the
+  // snapshot, which it never does.
+  impact: [
+    "diff",
+    "paths",
+    "depth",
+    "max-results",
+    "cwd",
+    "out-dir",
+    "no-config",
+    "format",
+    "mode",
+    "no-update-check",
+    "help",
+    "version",
+  ],
   validate: VALIDATE_OPTIONS,
   // `report` reads `manifest.json` and prints what is there; a generation setting would change
   // nothing. The seven generation flags used to be listed here and were accepted as silent no-ops
@@ -265,6 +283,7 @@ const COMMAND_ORDER: readonly CommandName[] = [
   "validate",
   "health",
   "report",
+  "impact",
   "explain",
   "update",
   "init",

@@ -110,7 +110,7 @@ into logs and is documented as such. A heartbeat every 15 s keeps the connection
 shutdown ends the streams rather than waiting on them. Request bodies are capped at 2 MB, the rate is
 capped at 60 requests per 10 seconds per address, and every response is one bounded JSON document.
 
-## The 26 tools
+## The 27 tools
 
 Each tool has an entry with a ready-to-send call in the [tool reference](tools.md).
 
@@ -144,6 +144,7 @@ part of it between two reads, so a positive TTL would invite a client to serve s
 | `snapshot_review` | Currency, health and bounded bodies in one call, so a review can start | no |
 | `snapshot_symbol` | Where a function, class or constant is defined, with a window and a line number | no |
 | `snapshot_diff_context` | Bodies of the changed files plus the files that import them | no |
+| `snapshot_impact` | Changed files, transitive importers and candidate tests, with the evidence for each hop | no |
 | `snapshot_context` | One bounded context block from named files or symbols, read from the snapshot | no |
 | `snapshot_plan_for` | Given a question and a token budget, the smallest set of files that answer it, in reading order | no |
 | `snapshot_plan` | What would a generate at this budget include, and what would it leave out? | no |
@@ -154,10 +155,10 @@ part of it between two reads, so a positive TTL would invite a client to serve s
 | `snapshot_read` | A window of one file, as the snapshot contains it. | no |
 | `snapshot_explain` | Why is this path not in the snapshot? | no |
 
-Twenty-five are declared `readOnlyHint`, which most clients use to run them without asking. Only
+Twenty-six are declared `readOnlyHint`, which most clients use to run them without asking. Only
 `snapshot_generate` writes.
 
-All 26 take `outDir`, so a snapshot generated into a directory other than the configured one is
+All 27 take `outDir`, so a snapshot generated into a directory other than the configured one is
 still reachable: pass the same value to the read side that you passed to `snapshot_generate`. Before
 that, only `snapshot_generate` honoured it and every other tool looked in the configured directory
 and reported "there is no snapshot manifest here".

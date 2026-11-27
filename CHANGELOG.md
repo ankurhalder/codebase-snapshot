@@ -31,6 +31,17 @@ deprecated with an explanatory message instead. `latest` has pointed at 0.9.0 si
 
 ---
 
+## 0.20.14
+
+**A verified change-impact report, built from the existing manifest: changed files, transitive importers with the exact specifier for every hop, and candidate tests.**
+
+- `codebase-snapshot impact --diff <ref>` (or `--paths <a,b>`) reads the generated manifest, resolves the change through the generator's own import resolver — including `tsconfig` path aliases and deleted-file tombstones — and reports the reverse-import closure. It never re-scans the repository or rewrites the snapshot.
+- Each affected entry carries its distance, the file it was reached from and the raw import specifier, so a reviewer can check the edge rather than trust a list. Candidate tests are labelled candidates, never coverage; unresolved imports and paths outside the snapshot are named instead of omitted.
+- `--depth` (default 3, max 8) and `--max-results` (default 200, max 1000) bound the walk; a truncated result says so and adds a warning. `--format json` is the stable contract; text mode follows the existing stderr convention.
+- The MCP server gains `snapshot_impact` (27 tools total) with the same engine, `paths` or `base`, and bounded structured output. It is read-only; `snapshot_generate` remains the only writable tool.
+- The report reuses the manifest's inclusion, redaction and skip policy, so a sensitive or excluded path cannot re-enter through the impact surface.
+- New tests cover alias resolution, transitive traversal, depth, deletions, missing paths, ambiguous arguments, the missing-manifest case and the MCP wrapper. Documentation and the generated contract are updated with the command, options, tool and examples.
+
 ## 0.20.13
 
 **MCP 2026-07-28 conformance: the modern HTTP headers, cache metadata and resource error code now match the revision, and an independent client drives both modern transports.**
