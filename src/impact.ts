@@ -289,6 +289,7 @@ export function computeImpact(input: ImpactInput): ImpactReport {
   }
 
   const affected = new Map<string, ImpactAffectedFile>();
+  const visited = new Set(changedPaths);
   const queue: Array<{ path: string; distance: number }> = changedPaths.map((changedPath) => ({
     path: changedPath,
     distance: 0,
@@ -298,7 +299,11 @@ export function computeImpact(input: ImpactInput): ImpactReport {
     const current = queue[cursor];
     if (current.distance >= depth) continue;
     for (const edge of importers.get(current.path) ?? []) {
-      if (changedSet.has(edge.from) || affected.has(edge.from)) continue;
+      if (visited.has(edge.from)) continue;
+      visited.add(edge.from);
+      // Tests are reported in their own list. Keeping them out of `affected[]` makes the
+      // production blast radius readable instead of counting every test that imports a barrel.
+      if (isTestPath(edge.from)) continue;
       if (affected.size >= maxResults) {
         truncated = true;
         continue;

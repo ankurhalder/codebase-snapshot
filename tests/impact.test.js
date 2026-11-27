@@ -74,7 +74,7 @@ test("impact resolves a tsconfig alias and follows reverse imports transitively"
   assert.equal(affected.get("src/use.ts").distance, 1);
   assert.equal(affected.get("src/use.ts").specifier, "@/lib/a");
   assert.equal(affected.get("src/mid.ts").distance, 2);
-  assert.equal(affected.get("tests/use.test.ts").distance, 2);
+  assert.equal(affected.has("tests/use.test.ts"), false, "tests are reported separately");
 
   assert.equal(report.tests.length, 1);
   assert.equal(report.tests[0].path, "tests/use.test.ts");

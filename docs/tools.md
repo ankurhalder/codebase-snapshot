@@ -128,8 +128,8 @@ Every tool is read-only unless it says **writes**. Cost is the class `tools/list
   { "name": "snapshot_review", "arguments": { "paths": ["src/mcp/tools.ts"] } }
   ```
 - **`snapshot_impact`** — medium, read-only. The reverse-import closure of a change: each changed
-  file, the importers at every hop with the exact specifier that produced the edge, and the tests
-  that directly import a changed or affected file. Uses the snapshot's resolver, so tsconfig aliases
+  file, the non-test importers at every hop with the exact specifier that produced the edge, and
+  the tests that directly import a changed or affected file (listed separately). Uses the snapshot's resolver, so tsconfig aliases
   resolve; names unresolved imports and truncation instead of implying a complete answer. Never
   writes or regenerates.
   ```json

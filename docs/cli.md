@@ -209,7 +209,9 @@ codebase-snapshot impact --paths src/lib/jwt.ts,src/routes/login.ts --format jso
 
 Reads the existing `manifest.json`, resolves the change through the same import resolver the
 generator used, and reports the reverse-import closure (what imports the changed files, then what
-imports those) plus the tests that directly import a changed or affected file. It never rescans
+imports those) plus the tests that directly import a changed or affected file. Test files are kept
+out of `affected[]` and listed in `tests[]`, so the production blast radius is not inflated by
+every test that imports a barrel. It never rescans
 the repository and never rewrites the snapshot.
 
 Use exactly one source for the change:

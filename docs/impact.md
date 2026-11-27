@@ -29,7 +29,7 @@ The snapshot must already exist. `impact` never generates, rescans or rewrites i
 | Field | Meaning |
 | :-- | :-- |
 | `changed[]` | Every changed path, with `inSnapshot` and `deleted`. A path outside the snapshot carries a `reason`; it is not silently treated as safe. |
-| `affected[]` | The reverse-import closure. Each entry has `distance`, `via` (the file it was reached from) and `specifier` (the raw import that produced the edge). |
+| `affected[]` | The reverse-import closure, excluding test files. Each entry has `distance`, `via` (the file it was reached from) and `specifier` (the raw import that produced the edge). Tests are listed separately so the production blast radius stays readable. |
 | `tests[]` | Test files that directly import a changed or affected file. These are **candidate tests**, never a claim of runtime coverage. |
 | `unresolved[]` | Repository-internal imports (relative or configured alias) from the affected set that did not resolve. Bare packages and Node built-ins are outside the repository, not broken edges. |
 | `snapshot` | The manifest label, fingerprint, generation time and recorded git commit. |
