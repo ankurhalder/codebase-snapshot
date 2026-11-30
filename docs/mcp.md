@@ -51,7 +51,11 @@ answer from the response body. Modern (`2026-07-28`) requests must also carry
 `MCP-Protocol-Version`, `Mcp-Method` and — for `tools/call`, `resources/read` and
 `prompts/get` — `Mcp-Name`. A missing header, or one that disagrees with the body, is refused
 with HTTP `400` and JSON-RPC `-32020` before dispatch; the CORS preflight allows all three
-names. Legacy requests keep the session behaviour below. `GET /healthz` answers
+names. Modern cacheable results (`server/discover`, `tools/list`, `prompts/list`,
+`resources/list`, `resources/read`, `resources/templates/list`) also carry `ttlMs` and
+`cacheScope`; this server sets `ttlMs` to `0` and `cacheScope` to `private`, so a regenerated
+snapshot is never served from a stale shared cache. Legacy requests keep the session behaviour
+below. `GET /healthz` answers
 `{ ok, name, version, tools, uptimeSeconds }` without a token, and `GET /metrics` answers Prometheus
 text: `snapshot_requests_total`, `snapshot_requests_by_method_total{method="…"}` (fixed labels,
 never a path or a credential), `snapshot_requests_refused_total` (every 4xx except 429: an
