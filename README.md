@@ -236,7 +236,9 @@ The MCP server exposes 7 tools — impact, context, locate, read, validate, expl
 `snapshot://` resources and seven prompts. Reads are live by default: uncommitted edits and new files
 are overlaid in memory, no snapshot directory is required, an excluded file stays excluded and a
 redacted value stays redacted. `snapshot_validate` still answers the question an agent otherwise
-cannot ask: is the context I was given still true?
+cannot ask: is the context I was given still true? The server is listed in the
+[official MCP Registry](https://registry.modelcontextprotocol.io/v0.1/servers?search=io.github.ankurhalder%2Fcodebase-snapshot)
+as `io.github.ankurhalder/codebase-snapshot`.
 
 It speaks both protocol eras, including the `2026-07-28` revision: stateless `server/discover`,
 required `MCP-Protocol-Version`/`Mcp-Method`/`Mcp-Name` HTTP headers, cache hints on every

@@ -101,7 +101,7 @@ single page that links every doc.
 | Crawl files | robots.txt with Content-Signal and named AI crawlers, sitemap.xml, llms.txt, llms-full.txt, IndexNow key |
 | npm | 0.21.0 source; PUBLISHED remains 0.20.13 until the release is published |
 | GitHub | repository description and 20 topics; social preview uploaded manually |
-| MCP registry | server.json and mcpName are ready; listing still requires authenticated publication |
+| MCP registry | listed as `io.github.ankurhalder/codebase-snapshot` at 0.21.0 on 2026-11-30 |
 | Measurement | no Search Console verification, no analytics, no citation tracker in this repository |
 
 ## What changed in this pass
@@ -163,8 +163,8 @@ the repository.
    /sitemap.xml, request indexing for the home page, MCP guide, LLM context guide, and the three
    comparisons. The project Pages subpath means robots.txt at the host root is GitHub's; submit the
    sitemap explicitly.
-3. **MCP Registry.** Authenticate with mcp-publisher and publish server.json. Then submit to
-   PulseMCP, Smithery, mcp.so and Glama if not already listed.
+3. **MCP Registry: published.** The official listing is live for 0.21.0. Submit the same entry to
+   PulseMCP, Smithery and mcp.so if not already indexed; Glama and M8ven already list it.
 4. **GitHub metadata.** Keep the description keyword-first and the topic list current. The repository
    already has 20 topics; the recommended set is ai, chatgpt, claude, claude-code, cli, codebase,
    codebase-context, context-engineering, context-window, cursor, drift-detection, llm, llm-context,

@@ -5,8 +5,10 @@ impact facts a question needs, instead of attaching the whole repository.** code
 one: seven tools (six read-only) over stdio or Streamable HTTP, a live index that sees uncommitted
 edits, and a persistent snapshot when you need a shared artefact.
 
-This guide covers what the server exposes, how to wire it into Claude, Cursor, Claude Code or any
-generic MCP client, what it can read, and where its limits are.
+The server is listed in the official MCP Registry as
+[`io.github.ankurhalder/codebase-snapshot`](https://registry.modelcontextprotocol.io/v0.1/servers?search=io.github.ankurhalder%2Fcodebase-snapshot).
+This guide covers what it exposes, how to wire it into Claude, Cursor, Claude Code or any generic
+MCP client, what it can read, and where its limits are.
 
 ## Why a local MCP server instead of a packed file
 
