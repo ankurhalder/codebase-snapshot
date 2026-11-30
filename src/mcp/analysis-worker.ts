@@ -15,41 +15,43 @@ import { Worker } from "node:worker_threads";
 import { workerEntry } from "./generate-worker.js";
 
 const WORKER_SOURCE = `
-const { parentPort, workerData } = require("node:worker_threads");
-
 (async () => {
+  // Eval-mode workers are CommonJS on older Node releases and ESM on newer ones. A static
+  // require call here loaded on 18 and threw "require is not defined" on 24; a dynamic import
+  // works in both and also keeps the entry loader asynchronous.
+  const { parentPort, workerData } = await import("node:worker_threads");
   try {
     const mod = await import(workerData.entryUrl);
-    const reviveMatch = (match) => {
-      if (match && typeof match === "object" && typeof match.__functionSource === "string") {
-        return new Function("return (" + match.__functionSource + ")")();
-      }
-      return match;
-    };
-    const reviveConfig = (config) => {
-      if (config === null || config === undefined) return config;
-      return {
-        ...config,
-        hooks: {},
-        layers: (config.layers || []).map((rule) => ({ ...rule, match: reviveMatch(rule.match) })),
-        kinds: (config.kinds || []).map((rule) => ({ ...rule, match: reviveMatch(rule.match) })),
-      };
-    };
-    if (workerData.task === "validate") {
-      parentPort.postMessage({ ok: true, result: mod.validateSnapshot(reviveConfig(workerData.config)) });
-      return;
-    }
     if (workerData.task === "health") {
       parentPort.postMessage({ ok: true, result: mod.auditSnapshot(workerData.options) });
       return;
     }
-    if (workerData.task === "review") {
+    if (workerData.task === "ts-refs") {
       parentPort.postMessage({
         ok: true,
-        result: {
-          validation: mod.validateSnapshot(reviveConfig(workerData.config)),
-          report: mod.auditSnapshot(workerData.options),
-        },
+        result: mod.findSymbolReferences(workerData.options),
+      });
+      return;
+    }
+    if (workerData.task === "ts-batch-refs") {
+      parentPort.postMessage({
+        ok: true,
+        result: mod.findMultipleSymbolReferences(workerData.options),
+      });
+      return;
+    }
+    if (workerData.task === "validate-workspace") {
+      const baseConfig = mod.resolveConfig(
+        workerData.sourceConfig,
+        workerData.cliOptions,
+        workerData.root
+      );
+      const effectiveConfig = workerData.overrides
+        ? mod.normalizeResolvedConfig({ ...baseConfig, ...workerData.overrides })
+        : baseConfig;
+      parentPort.postMessage({
+        ok: true,
+        result: mod.validateSnapshot(effectiveConfig),
       });
       return;
     }
@@ -75,16 +77,23 @@ const { parentPort, workerData } = require("node:worker_threads");
 `;
 
 export type AnalysisTask =
-  | { task: "validate"; config: unknown }
+  | {
+      task: "validate-workspace";
+      root: string;
+      sourceConfig: unknown;
+      cliOptions: unknown;
+      overrides?: Record<string, unknown>;
+    }
   | { task: "health"; options: unknown }
-  | { task: "review"; config: unknown; options: unknown }
   | {
       task: "explain";
       root: string;
       sourceConfig: unknown;
       cliOptions: unknown;
       path: string;
-    };
+    }
+  | { task: "ts-refs"; options: unknown }
+  | { task: "ts-batch-refs"; options: unknown };
 
 export type AnalysisResult =
   | { ok: true; result: unknown }
@@ -94,9 +103,14 @@ export function analysisInWorker(request: AnalysisTask): Promise<AnalysisResult>
   return new Promise<AnalysisResult>((resolve) => {
     let settled = false;
     let worker: Worker | null = null;
+    const timer = setTimeout(() => {
+      finish({ ok: false, message: "The analysis worker exceeded its two-minute timeout." });
+    }, 120_000);
+    timer.unref();
     const finish = (result: AnalysisResult): void => {
       if (settled) return;
       settled = true;
+      clearTimeout(timer);
       const terminated = worker === null ? Promise.resolve(undefined) : worker.terminate();
       void terminated.catch(() => undefined).then(() => resolve(result));
     };

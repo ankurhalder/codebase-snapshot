@@ -19,6 +19,9 @@ import * as path from "node:path";
 import { assertServerSafeConfig, loadConfigFileDetailed, parseByteSize, resolveConfig } from "../config.js";
 import { describeManifestShapeProblem } from "../validator/validate.js";
 import { readConfinedText } from "../security/confine.js";
+import { isSensitivePath } from "../scanner/files.js";
+import { buildLiveIndex } from "../live-index.js";
+import type { LiveIndexResult } from "../live-index.js";
 import type { Manifest, ResolvedSnapshotConfig, SnapshotConfig } from "../types.js";
 import type { ToolContext } from "./types.js";
 
@@ -331,6 +334,14 @@ export async function openWorkspace(
     if (!Array.isArray(value) || value.some((entry) => typeof entry !== "string")) {
       return { ok: false, message: `"${key}" must be an array of glob strings.` };
     }
+    if (key === "only" && (loaded.config?.include?.length ?? 0) > 0) {
+      return {
+        ok: false,
+        message:
+          '"only" cannot replace an include allow-list declared in snapshot.config.json. ' +
+          "Narrow the request inside that allow-list, or edit the configuration and restart.",
+      };
+    }
     cliOptions[key] = value;
   }
 
@@ -382,6 +393,16 @@ const MAX_MANIFEST_BYTES = 64 * 1024 * 1024;
 export type ManifestOutcome =
   | { ok: true; manifest: Manifest; file: string }
   | { ok: false; message: string; missing: boolean };
+
+export async function readLiveManifest(
+  workspace: Workspace,
+  options: { useDiskCache?: boolean } = {}
+): Promise<LiveIndexResult> {
+  return buildLiveIndex(workspace.config, {
+    serverSafe: true,
+    ...(options.useDiskCache === undefined ? {} : { useDiskCache: options.useDiskCache }),
+  });
+}
 
 /** Absolute path of the manifest a workspace would have. */
 export function manifestPathFor(workspace: Workspace): string {
@@ -440,6 +461,23 @@ export function partPathFor(workspace: Workspace, filename: string): string | nu
   return resolved;
 }
 
+export function sensitiveSnapshotProblem(manifest: Manifest): string | null {
+  if (manifest.config?.includeSensitiveFiles === true) {
+    return (
+      "This snapshot was generated with --include-sensitive-files, so this server will not serve it. " +
+      "Regenerate without that flag before serving it to a prompt."
+    );
+  }
+  const sensitive = manifest.files.find((file) => isSensitivePath(file.relativePath));
+  if (sensitive !== undefined) {
+    return (
+      "This snapshot contains a sensitive path (" + sensitive.relativePath + "), so this server will not serve it. " +
+      "Regenerate without that file before serving it to a prompt."
+    );
+  }
+  return null;
+}
+
 /** Reads and shape-checks the manifest, reusing the cache when mtime and size are unchanged. */
 export function readManifest(workspace: Workspace): ManifestOutcome {
   const file = manifestPathFor(workspace);
@@ -456,7 +494,7 @@ export function readManifest(workspace: Workspace): ManifestOutcome {
         missing: true,
         message:
           `There is no snapshot manifest at ${shown}. ` +
-          "Call snapshot_plan to preview what would be included, or snapshot_generate to write it.",
+          "Call snapshot_generate with dryRun true to preview what would be included, or without it to write the snapshot.",
       };
     }
     return {
@@ -477,6 +515,8 @@ export function readManifest(workspace: Workspace): ManifestOutcome {
     cached.ctimeMs === stats.ctimeMs &&
     cached.size === stats.size
   ) {
+    const problem = sensitiveSnapshotProblem(cached.manifest);
+    if (problem !== null) return { ok: false, missing: false, message: problem };
     return { ok: true, manifest: cached.manifest, file };
   }
 
@@ -493,6 +533,10 @@ export function readManifest(workspace: Workspace): ManifestOutcome {
   }
 
   const manifest = parsed as Manifest;
+  const sensitiveProblem = sensitiveSnapshotProblem(manifest);
+  if (sensitiveProblem !== null) {
+    return { ok: false, missing: false, message: sensitiveProblem };
+  }
   manifestCache.delete(file);
   manifestCache.set(file, {
     mtimeMs: stats.mtimeMs,

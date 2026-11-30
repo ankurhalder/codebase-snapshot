@@ -53,7 +53,7 @@ test("official MCP client negotiates modern HTTP and reads every cacheable resul
   assert.equal(client.getProtocolEra(), "modern");
 
   const tools = await client.listTools();
-  assert.equal(tools.tools.length, 27);
+  assert.equal(tools.tools.length, 7);
   assert.equal(tools.ttlMs, 0);
   assert.equal(tools.cacheScope, "private");
 
@@ -97,11 +97,14 @@ test("official MCP client negotiates modern stdio, including discovery and a too
   assert.equal(client.getProtocolEra(), "modern");
 
   const tools = await client.listTools();
-  assert.equal(tools.tools.length, 27);
+  assert.equal(tools.tools.length, 7);
   assert.equal(tools.ttlMs, 0);
   assert.equal(tools.cacheScope, "private");
 
-  const planned = await client.callTool({ name: "snapshot_plan", arguments: { maxPartBytes: 120000 } });
+  const planned = await client.callTool({
+    name: "snapshot_generate",
+    arguments: { dryRun: true, maxPartBytes: 120000 },
+  });
   assert.notEqual(planned.isError, true, JSON.stringify(planned.content));
-  assert.match(planned.content[0].text, /plan|budget|part/i);
+  assert.match(planned.content[0].text, /dry run|part/i);
 });

@@ -34,19 +34,20 @@ with no prompts. It keeps an existing config, and `--no-install` avoids touching
 
 ### Reviewing a change
 
-Once a snapshot exists, `impact` answers the question a reviewer actually has without reading the
-whole repository again:
+`impact` answers the question a reviewer actually has without reading the whole repository again,
+and it does not require a prior `generate`:
 
 ```bash
 npx codebase-snapshot impact --diff main --format json
 ```
 
-It reports changed files, the reverse-import closure with the exact specifier for each hop, and the
-tests that directly import a changed or affected file. It uses the snapshot's own resolver, so
-`tsconfig` aliases resolve; it never rescans the repository. `changed[]` says whether each path is
-in the snapshot, `unresolved[]` names imports that did not resolve, and `truncated` says the walk
-hit `--max-results`. For an explicit list instead of a git diff, use `--paths src/a.ts,src/b.ts`.
-The MCP equivalent is `snapshot_impact` with `base` or `paths`.
+It reports changed files, the symbol-pruned reverse-import closure with the exact specifier for each
+hop, and the tests that directly import a changed or affected file. A live index reuses a current
+manifest, overlays uncommitted files, or scans in memory; `--no-live` requires the snapshot. The
+same resolver handles `tsconfig` aliases. `changed[]` says whether each path is in the snapshot,
+`unresolved[]` names internal imports that did not resolve, and `truncated`/`warnings` say when the
+walk hit a limit. For a reviewer-ready pack, use `brief --diff <ref>`. The MCP equivalent is
+`snapshot_impact` with `base` or `paths`.
 
 ### Do not rely on the bare command
 
@@ -100,16 +101,20 @@ npx codebase-snapshot skill > SKILL.md
 
 | Target | Path | Read by |
 | :--- | :--- | :--- |
+| `agents` | `.agents/skills/codebase-snapshot/SKILL.md` | Portable agent skill registry |
 | `claude` | `.claude/skills/codebase-snapshot/SKILL.md` | Claude Code auto-discovery |
 | `cursor` | `.cursor/rules/codebase-snapshot.mdc` | Cursor rules |
 
 ```bash
 npx codebase-snapshot skill --install --target claude   # one registry
-npx codebase-snapshot skill --install                   # both (default)
+npx codebase-snapshot skill --install                   # all three (default)
+npx codebase-snapshot skill --install --with-mcp        # also merge .mcp.json
 ```
 
-Both are **registries keyed by skill name**: the path carries `codebase-snapshot`, so the file
+All three are **registries keyed by skill name**: the path carries `codebase-snapshot`, so the file
 cannot be mistaken for your project's own documentation, and two skills cannot collide.
+`--with-mcp` merges one `codebase-snapshot` entry into `.mcp.json` and leaves every other server
+untouched; an existing different entry is kept and noted instead of clobbered.
 
 **It never writes `AGENTS.md`.** That file is the repository's own agent contract — build
 commands, conventions, house rules — and an install that creates or edits it puts a tool's
@@ -131,13 +136,14 @@ devDependency and the `.gitignore` entries for the snapshot directory, and nothi
 
 ## When the client speaks MCP
 
-`codebase-snapshot mcp` serves the repository to a Model Context Protocol client over stdio: 27
+`codebase-snapshot mcp` serves the repository to a Model Context Protocol client over stdio: 7
 tools, `snapshot://` resources and seven prompts. Prefer it over shelling out when the agent already
 has an MCP connection, for two reasons that are properties of the design rather than of the wiring:
 
-- **Reads come from the snapshot, not the working tree.** `snapshot_read` extracts a file's section
-  from the emitted part, so a file the snapshot excluded cannot be read back and a redacted value
-  stays redacted.
+- **Reads are live by default.** The server indexes the working tree in memory, overlays uncommitted
+  edits, and needs no snapshot directory. A file the index excludes cannot be read back, and a
+  redacted value stays redacted. With `live: false`, `snapshot_read` extracts the emitted part
+  instead.
 - **Staleness is a first-class question.** `snapshot_validate` answers "has the code moved since
   this was built", which an agent with only a filesystem tool has no way to ask.
 

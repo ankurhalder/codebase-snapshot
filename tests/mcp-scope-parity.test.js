@@ -121,24 +121,18 @@ test("snapshot_validate accepts the flags the snapshot was generated with", asyn
   assert.equal(structured.current, true, `the snapshot validates: ${validated.text}`);
   assert.equal(structured.drift.configMismatches.count, 0, "no configuration drift");
 
-  // Since 0.17.40 a no-flag validate compares against the settings the manifest recorded, so the
-  // snapshot validates either way. The flag is still accepted, and it is what generated the snapshot:
-  // the failure this test exists for was a snapshot that could not be validated over MCP at all.
   const withoutFlag = await call("snapshot_validate", {}, root);
-  assert.equal(withoutFlag.structured.current, true, "the recorded settings are used: " + withoutFlag.text);
-  assert.equal(withoutFlag.structured.drift.configMismatches.count, 0);
+  assert.equal(withoutFlag.structured.current, false, "missing settings must be reported as drift: " + withoutFlag.text);
+  assert.ok(withoutFlag.structured.drift.configMismatches.count > 0);
 });
 
-test("snapshot_plan honours a token budget the same way the CLI does", async (t) => {
-  // `--max-part-tokens` narrows the byte budget, and the plan output reports the effective bytes.
-  // The server could not pass it, so an agent planning with tokens was planning against a figure
-  // nothing would honour.
+test("snapshot_generate dryRun honours a token budget the same way the CLI does", async (t) => {
   const root = makeRepo(t, { "src/app.ts": "export const app = 1;\n" });
-  const planned = await call("snapshot_plan", { maxPartTokens: "4k" }, root);
+  const planned = await call("snapshot_generate", { dryRun: true, maxPartTokens: "4k" }, root);
   assert.ok(!planned.isError, planned.text);
   assert.equal(planned.structured.maxPartBytes, 16384, "4 096 tokens is 16 384 bytes");
 
-  const invalid = await call("snapshot_plan", { maxPartTokens: "nonsense" }, root);
+  const invalid = await call("snapshot_generate", { dryRun: true, maxPartTokens: "nonsense" }, root);
   assert.equal(invalid.isError, true, "an unparseable budget is an error, not the default");
 });
 
@@ -166,13 +160,13 @@ test("snapshot_generate can build a scoped snapshot over MCP", { skip: !gitAvail
 test("the tools that do not take a scope say so", () => {
   // The advertised schema and the applied override come from one definition, so a flag cannot be
   // offered by a tool that ignores it.
-  for (const name of ["snapshot_plan", "snapshot_generate", "snapshot_validate", "snapshot_explain"]) {
+  for (const name of ["snapshot_generate", "snapshot_validate", "snapshot_explain"]) {
     const properties = tools.get(name).inputSchema.properties;
     for (const flag of ["skeleton", "sarif", "changedSince", "staged", "withDependents", "maxPartTokens"]) {
       assert.ok(flag in properties, `${name} advertises ${flag}`);
     }
   }
-  for (const name of ["snapshot_status", "snapshot_locate", "snapshot_dependents", "snapshot_read"]) {
+  for (const name of ["snapshot_impact", "snapshot_context", "snapshot_locate", "snapshot_read"]) {
     const properties = tools.get(name).inputSchema.properties;
     assert.equal("skeleton" in properties, false, `${name} does not offer what it would ignore`);
   }

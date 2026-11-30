@@ -85,7 +85,7 @@ function ensureSingleRead(uri: string, text: string, advice: string): string {
 /** Why the manifest resource is never returned in pieces. */
 const MANIFEST_ADVICE =
   "Cutting a JSON document at the limit leaves invalid JSON, so this resource is never truncated. " +
-  "Use the snapshot_locate, snapshot_read and snapshot_status tools instead — they read the " +
+  "Use the snapshot_locate, snapshot_read and snapshot_validate tools instead — they read the " +
   "manifest directly — or read manifest.json from the snapshot directory.";
 
 /** Why a part is never returned in pieces. */
@@ -155,7 +155,7 @@ export function buildResourceProvider(): ResourceProvider {
             "Every file in the snapshot with its layer, kind, language, part and hash, plus the " +
             "reason each excluded file was excluded. A manifest larger than 512 kB is refused " +
             "with its size instead of truncated: cut JSON does not parse. Use snapshot_locate, " +
-            "snapshot_read and snapshot_status for a large repository.",
+            "snapshot_read and snapshot_validate for a large repository.",
           mimeType: "application/json",
         },
         {
@@ -186,10 +186,18 @@ export function buildResourceProvider(): ResourceProvider {
 
       // A resource in `resources/list` has to be readable. These reports are opt-in, so they are
       // advertised only when the run wrote the file; listing all six made every read of an absent
-      // report an error the client could have avoided by asking what exists.
+      // report an error the client could have avoided by asking what exists. The read is also
+      // gated on `readManifest`, which refuses a sensitive snapshot: advertising a report that
+      // every read then refuses was a list that contradicted itself.
       const workspace = await workspaceFor(context);
       const reportsDir =
         "error" in workspace ? null : path.resolve(workspace.root, workspace.config.outDir, "reports");
+
+      if ("error" in workspace) return resources;
+
+      const read = readManifest(workspace);
+      if (!read.ok) return resources;
+
       for (const [uri, report] of REPORT_URIS) {
         const present =
           reportsDir !== null && fs.existsSync(path.join(reportsDir, report.file));
@@ -205,11 +213,6 @@ export function buildResourceProvider(): ResourceProvider {
           mimeType: "text/markdown",
         });
       }
-
-      if ("error" in workspace) return resources;
-
-      const read = readManifest(workspace);
-      if (!read.ok) return resources;
 
       for (const part of read.manifest.parts) {
         // The description is the size warning: a client reads it before it attaches anything, so a
@@ -283,6 +286,17 @@ export function buildResourceProvider(): ResourceProvider {
       }
       const snapshotDir = path.resolve(workspace.root, workspace.config.outDir);
 
+      // `snapshot://manifest` and `snapshot://parts/{n}` go through `readManifest`, which refuses a
+      // snapshot generated with --include-sensitive-files. PROMPT.md and reports/*.md are read
+      // directly, so they were the two remaining doors into the same snapshot. Gate them on the
+      // same read: a sensitive snapshot is not served through any resource URI.
+      if (uri === PROMPT_URI || REPORT_URIS.has(uri)) {
+        const read = readManifest(workspace);
+        if (!read.ok) {
+          throw new ResourceNotFoundError(uri, read.message);
+        }
+      }
+
       if (uri === PROMPT_URI) {
         const read = readConfinedText(snapshotDir, "PROMPT.md");
         if (!read.ok) {
@@ -354,7 +368,7 @@ export function buildResourceProvider(): ResourceProvider {
               read.manifest.parts.length +
               " part(s); part " +
               index +
-              " does not exist. Run snapshot_status or read snapshot://manifest to see what is present."
+              " does not exist. Run snapshot_validate with mode \"status\" or read snapshot://manifest to see what is present."
           );
         }
         // Confined: `parts[].filename` comes out of a file on disk. `readManifest` rejects a name

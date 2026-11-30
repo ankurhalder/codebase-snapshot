@@ -47,6 +47,8 @@ export interface McpServerOptions {
   context: ToolContext;
   /** Writes a JSON-RPC notification. Present on transports that can carry one mid-call. */
   notify?: (message: JsonObject) => void;
+  /** Shared registry so stateless modern HTTP requests can cancel an earlier request. */
+  cancellations?: Map<JsonRpcId, () => void>;
 }
 
 export interface McpServer {
@@ -101,7 +103,7 @@ export function createMcpServer(options: McpServerOptions): McpServer {
   });
 
   /** Cancellations registered by the running call, keyed by the request id a client quotes. */
-  const cancellations = new Map<JsonRpcId, () => void>();
+  const cancellations = options.cancellations ?? new Map<JsonRpcId, () => void>();
 
   function handleNotification(method: string, params: JsonObject | undefined): void {
     // `notifications/initialized` and `notifications/cancelled` are the only ones we expect. The

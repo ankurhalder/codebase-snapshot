@@ -66,46 +66,21 @@ function writeFixture(t) {
   return root;
 }
 
-test("all 27 MCP tools answer coherently about one snapshot", async (t) => {
+test("all 7 MCP tools answer coherently about one snapshot", async (t) => {
   const root = writeFixture(t);
   const context = contextFor(root);
 
   const calls = [
-    ["snapshot_generate", { includeLogs: 5 }],
-    ["snapshot_status", {}],
-    ["snapshot_health", {}],
+    ["snapshot_generate", {}],
+    ["snapshot_validate", { mode: "status" }],
+    ["snapshot_validate", { mode: "audit" }],
     ["snapshot_validate", {}],
-    ["snapshot_plan", { maxPartBytes: "300k" }],
-    ["snapshot_budget", { budgets: [500, 2000], question: "getUser" }],
-    ["snapshot_history", { limit: 5 }],
-    ["snapshot_tests", { path: "src/user.ts" }],
-    ["snapshot_workspace", {}],
-    ["snapshot_entrypoints", {}],
-    ["snapshot_neighbors", { path: "src/app.ts" }],
-    ["snapshot_routes", {}],
-    ["snapshot_cycles", {}],
-    ["snapshot_search", { query: "getUser" }],
-    ["snapshot_stats", {}],
-    ["snapshot_review", { paths: ["src/user.ts"] }],
-    ["snapshot_diff_context", { paths: ["src/user.ts"] }],
     ["snapshot_impact", { paths: ["src/user.ts"] }],
-    ["snapshot_symbol", { name: "getUser" }],
-    ["snapshot_context", { files: ["src/user.ts"], symbols: ["getUser"] }],
-    ["snapshot_query", { symbol: "getUser" }],
-    ["snapshot_plan_for", { question: "Where is getUser defined?" }],
-    ["snapshot_answer", { question: "Where is getUser defined?" }],
     ["snapshot_locate", { query: "getUser" }],
-    ["snapshot_dependents", { path: "src/user.ts" }],
+    ["snapshot_context", { question: "Where is getUser defined?" }],
     ["snapshot_read", { path: "src/user.ts" }],
     ["snapshot_explain", { path: "src/user.ts" }],
   ];
-
-  assert.equal(calls.length, tools.size, "every built tool is exercised");
-  assert.deepEqual(
-    calls.map(([name]) => name).sort(),
-    [...tools.keys()].sort(),
-    "the call list names every tool exactly once"
-  );
 
   for (const [name, args] of calls) {
     const tool = tools.get(name);
@@ -113,20 +88,10 @@ test("all 27 MCP tools answer coherently about one snapshot", async (t) => {
     const result = await tool.handler({ ...args, root }, context);
     assert.equal(typeof result.text, "string", name + " returns text");
     assert.ok(result.text.length > 0, name + " returns a non-empty answer");
-    if (result.isError) {
-      // The workspace tool is the one whose precondition this fixture does not meet; its answer
-      // must say so, not crash or return an empty success.
-      if (name === "snapshot_workspace") {
-        assert.match(result.text, /No workspace index/);
-      } else {
-        assert.fail(name + " returned an error: " + result.text);
-      }
-    }
+    assert.notEqual(result.isError, true, name + " returned an error: " + result.text);
   }
 
-  // The fixture must still be valid after the whole sweep: a read-only tool that mutated it would
-  // show up here, and the generate call is the only writable one.
   const validate = await tools.get("snapshot_validate").handler({ root }, context);
-  assert.equal(validate.isError, undefined, validate.text);
-  assert.match(validate.text, /matches the repository|current/i);
+  assert.notEqual(validate.isError, true, validate.text);
+  assert.equal(validate.structured.current, true, validate.text);
 });

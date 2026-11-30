@@ -10,14 +10,13 @@ This package started its public life as `@ankurhalder/codebase-snapshot`, which 
 moved to the unscoped name and **restarted at 0.9.0**, so the numbers below are not a continuation of
 the old line — `0.9.0` is newer than `4.4.1`, not older.
 
-The current line is **`0.20.x`, with literal sub-bumps**: every change ships as its own version,
-`0.20.12`, `0.20.13`, and so on. The number is not the promise; the entry below is. `1.0.0` is never
+The current line is **`0.21.x`, with literal sub-bumps**: every change ships as its own version,
+`0.21.0`, `0.21.1`, and so on. The number is not the promise; the entry below is. `1.0.0` is never
 released.
 
-GitHub carries a tag for every version and `main` carries every commit. For earlier lines, **npm
-publication happens only at `x.y.0`** (`0.13.0`, `0.14.0`, …). **The 0.20 line is the deliberate
-exception:** patches may be published and pinned, so the registry stays current without leaving
-0.20.
+GitHub carries a tag for every version and `main` carries every commit. **npm publication normally
+happens only at `x.y.0`** (`0.13.0`, `0.14.0`, …). The 0.20 line was the deliberate patch-line
+exception; 0.21.0 closes it.
 
 Two versions exist on the registry that are not releases, and both are deprecated:
 
@@ -28,6 +27,23 @@ Two versions exist on the registry that are not releases, and both are deprecate
 
 Deleting them requires account-level rights that the release pipeline does not have, so they are
 deprecated with an explanatory message instead. `latest` has pointed at 0.9.0 since it existed.
+
+---
+
+## 0.21.0
+
+**Daily code intelligence without a native binary: seven focused MCP tools, a live in-memory index, compiler-backed symbol references, barrel-pruned impact, and a one-command review brief.**
+
+- The MCP server drops from 27 overlapping tools to seven — `snapshot_impact`, `snapshot_context`, `snapshot_locate`, `snapshot_read`, `snapshot_validate`, `snapshot_explain` and `snapshot_generate` — so agents can keep it enabled without spending their whole tool budget. Every surviving tool carries a `trust` envelope that names its index source, freshness, coverage, redaction count and any explicit reason the answer is partial.
+- Read-only commands and tools no longer fail when `snapshot/manifest.json` is missing. A new `LiveIndex` reuses a current manifest, overlays only changed files in memory, or scans the confined working tree when no snapshot exists. It never writes into the repository; optional summary metadata lives in the OS cache and is disabled with `--no-cache` or `SNAPSHOT_NO_CACHE=1`.
+- The split import resolver is gone. Slice planning, MCP context and impact all use the same tsconfig-aware resolver, now covering `jsconfig.json`, nested configs, TS 5 `extends` arrays, `baseUrl`-less `paths`, `package.json#imports` and workspace packages declared through `workspaces` or `pnpm-workspace.yaml`.
+- TypeScript summaries record import bindings, re-export bindings and declaration spans. Impact seeds changed symbols from `git diff` hunks, parses barrels instead of treating every re-export as a wildcard, reports `direct-symbol` / `reexport` / `namespace-or-cjs` / `type-only` / `file-import` provenance, and counts every pruned barrel neighbour.
+- A bounded, repo-confined `TypeScript` program powers opt-in `impact --precise` and `snapshot_locate({ by: "symbol", includeReferences: true })`. It follows aliases with `getAliasedSymbol`, never emits unredacted source, and falls back to syntactic bindings with an explicit `partial` reason above 2,500 files or four seconds.
+- `impact` works with no arguments in a git repository by comparing the working tree with `HEAD`. It adds `--tests-paths`, safe `--run` execution through the repository's own Jest/Vitest/node-test CLI entry, `--precise`, `--include-imports`, `--include-cycles`, `--no-live`, `--no-cache` and Markdown PR output. Changed root build configuration raises a named full-suite warning.
+- `brief` packs one redacted, bounded Markdown review or question brief, with `--copy` and `--out`. `skill --install` now writes the portable `.agents/skills` target alongside Claude and Cursor, and `--with-mcp` merges one entry into `.mcp.json` without clobbering other servers.
+- The registry surfaces are prepared: `server.json` follows the `2025-12-11` schema, `package.json` carries the matching `mcpName`, and a composite `action.yml` exposes impact, validation and SARIF modes without adding a runtime dependency.
+- A five-pass release audit hardened the new surfaces: brief `--out` refuses symlinks and hard links, diff hunks are sensitive-file filtered and source-extension redacted, marker-prefixed and quoted-dollar credentials are masked, named default exports and aliased barrels no longer prune callers, MCP forwards `maxPartBytes` and no longer claims `current` from status/audit, a dirty snapshot is not reused after reverting, precise targets keep their file, and all Markdown paths are escaped.
+- Documentation and discovery: new LLM codebase context and MCP server guides, a glossary, FAQ, About page and complete documentation index; per-page git dates, author/publisher and FAQ/TechArticle/SoftwareApplication structured data, a custom 404, IndexNow notification, and a site audit that enforces titles, dates, canonical links, the sitemap and the documentation graph.
 
 ---
 

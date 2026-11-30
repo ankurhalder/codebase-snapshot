@@ -335,3 +335,53 @@ test("the id-token permission is not a credential", () => {
     assert.equal(redacted.includes(secret), false, "the credential must not survive: " + line);
   }
 });
+
+
+test("a quoted dollar-looking literal is a secret, while a shell expansion is not", () => {
+  const yaml = scanAndRedactSecrets('password: "$SecretP@ssw0rd!"', DEFAULT_SECRET_PATTERNS, "config.yaml");
+  assert.match(yaml.redacted, /REDACTED/);
+  assert.equal(yaml.redacted.includes("SecretP@ssw0rd"), false);
+  const shell = scanAndRedactSecrets('PASSWORD="${PASSWORD:-$(load secret)}"', DEFAULT_SECRET_PATTERNS, "run.sh");
+  assert.equal(shell.redacted, 'PASSWORD="${PASSWORD:-$(load secret)}"');
+});
+
+test("a value that begins with the redaction marker still masks its trailing secret", () => {
+  const line = 'password = "[REDACTED: potential secret-like value omitted from snapshot]real_secret_123"';
+  const { redacted } = scanAndRedactSecrets(line, DEFAULT_SECRET_PATTERNS, "src/auth.ts");
+  assert.equal(redacted.includes("real_secret_123"), false);
+  assert.match(redacted, /REDACTED/);
+});
+
+test("a redacted multi-line Dockerfile instruction is idempotent", () => {
+  const input = "ENV API_KEY first \\\n  second\n";
+  const first = scanAndRedactSecrets(input, DEFAULT_SECRET_PATTERNS, "Dockerfile");
+  assert.ok(first.findings.length > 0);
+  const second = scanAndRedactSecrets(first.redacted, DEFAULT_SECRET_PATTERNS, "Dockerfile");
+  assert.equal(second.findings.length, 0, "re-scanning an already-redacted continuation must not report a finding");
+  assert.equal(second.redacted, first.redacted);
+});
+
+test("a Dockerfile ENV marker prefix does not exempt a trailing secret", () => {
+  const marker = "[REDACTED: potential secret-like value omitted from snapshot]";
+  for (const line of [
+    "ENV API_KEY " + marker + "SuperSecret99",
+    "ENV API_KEY " + marker + " \\\n  SuperSecret99",
+  ]) {
+    const { redacted, findings } = scanAndRedactSecrets(line, DEFAULT_SECRET_PATTERNS, "Dockerfile");
+    assert.equal(redacted.includes("SuperSecret99"), false, line);
+    assert.ok(findings.length > 0, "a finding is expected for: " + line);
+  }
+});
+
+test("single-quoted shell values are literals, double-quoted expansions survive", () => {
+  for (const file of ["deploy.sh", ".env"]) {
+    const single = scanAndRedactSecrets("DB_PASSWORD='$ecret123'", DEFAULT_SECRET_PATTERNS, file);
+    assert.equal(single.redacted.includes("$ecret123"), false, file + " single-quoted");
+    assert.ok(single.findings.length > 0, file + " single-quoted finding");
+
+    const double = scanAndRedactSecrets('DB_PASSWORD="$VAR"', DEFAULT_SECRET_PATTERNS, file);
+    assert.equal(double.redacted, 'DB_PASSWORD="$VAR"', file + " double-quoted");
+    const bare = scanAndRedactSecrets("DB_PASSWORD=$VAR", DEFAULT_SECRET_PATTERNS, file);
+    assert.equal(bare.redacted, "DB_PASSWORD=$VAR", file + " bare");
+  }
+});

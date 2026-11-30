@@ -3,9 +3,9 @@
 
   <h1>codebase-snapshot</h1>
 
-  <p><b>A snapshot you can prove is current.</b><br>
-  Plain-text parts under a hard byte budget, an index of every file and every skipped<br>
-  file with the reason, and a <code>validate</code> command that fails when the code moves.</p>
+  <p><b>Turn a codebase into LLM-ready context you can verify.</b><br>
+  Bounded, redacted snapshots with a manifest, plus live impact and review briefs —<br>
+  local, deterministic, and no native binary. A snapshot is still there when you need it.</p>
 
   <p>
     <a href="https://www.npmjs.com/package/codebase-snapshot"><img alt="npm version" src="https://img.shields.io/npm/v/codebase-snapshot.svg"></a>
@@ -19,13 +19,22 @@
 </div>
 
 ```bash
-npx codebase-snapshot generate  # no install: straight to the snapshot
-snapshot                        # once installed: detects the project, sets it up, generates
+npx codebase-snapshot impact --diff HEAD   # what does this change reach?
+npx codebase-snapshot brief "how does auth work?" --copy
+npx codebase-snapshot generate             # persist a shareable snapshot when you need one
 ```
 
-That writes `./snapshot/` — a directory you can drop into a chat, a prompt, a RAG pipeline or a
-repository review. TypeScript and JavaScript first, but also Python, Go, Rust, Java/Kotlin,
-C#/.NET, PHP, Ruby, C/C++, Vue, Svelte and Astro, without configuration.
+The first two work in a fresh clone: no snapshot, no config, no install. They index the working
+tree in memory, overlay uncommitted edits, and never write into the repository. The third writes
+`./snapshot/` — a directory you can drop into a chat, a prompt, a RAG pipeline or a repository
+review. TypeScript and JavaScript first, but also Python, Go, Rust, Java/Kotlin, C#/.NET, PHP,
+Ruby, C/C++, Vue, Svelte and Astro, without configuration.
+
+A **codebase snapshot** is not a copy of the repository: it is a bounded, indexed artefact — parts
+under a byte ceiling, a manifest that names every include and every skip, and a validator that can
+prove the bytes still match the tree. The [glossary](https://github.com/ankurhalder/codebase-snapshot/blob/main/docs/glossary.md)
+defines the terms; the [LLM codebase context guide](https://github.com/ankurhalder/codebase-snapshot/blob/main/docs/llm-codebase-context.md)
+explains when a pack, a live MCP server or a scoped slice is the right tool.
 
 ![Two ways to give a repository to a model: a dump that was silently truncated, and a snapshot
 with a manifest and a validator](https://raw.githubusercontent.com/ankurhalder/codebase-snapshot/main/docs/assets/how-it-works.svg)
@@ -190,7 +199,10 @@ to trust it.
 | `setup` | Config, npm scripts, devDependency, install and generate, in one command. |
 | `validate` / `check` | Compare the snapshot with the repository; exit `1` on drift. |
 | `report` | Snapshot health, layer metrics, secret audit. |
-| `impact --diff <ref>` | Changed files, transitive importers and candidate tests from the existing snapshot. |
+| `health` | Audit a snapshot's integrity and secrets; `--deep` replays every body. |
+| `serve` | Browser UI and the MCP endpoint on loopback. |
+| `impact --diff <ref>` | Changed files, symbol-pruned callers, routes and candidate tests from the live index. |
+| `brief` | One redacted review pack for a question, a diff or changed paths. |
 | `init` | Interactive (or `--yes`) setup that writes a self-documenting config. |
 | `explain <path>` | Why one path is included, which part it lands in, or why it was skipped. |
 | `diff <a> <b>` | Compare two snapshots. |
@@ -213,18 +225,18 @@ Everything an agent needs is available as data, and the tool can install its own
 
 ```bash
 npx codebase-snapshot describe --format json   # contract: workflow, options, exit codes
-npx codebase-snapshot skill --install          # into .claude/skills + .cursor/rules
-npx -y codebase-snapshot@0.20.13 mcp             # or serve it over MCP
+npx codebase-snapshot skill --install          # into .agents, .claude and .cursor
+npx -y codebase-snapshot@0.21.0 mcp             # or serve it over MCP
 ```
 
 An agent told only "use `npx codebase-snapshot`" can read the contract, follow its ordered
 workflow, and produce a validated snapshot unaided — that path is covered by a test.
 
-The MCP server exposes 27 tools — status, health, budget, history, tests, workspace, entrypoints, neighbors, routes, cycles, search, stats, review, diff_context, impact, symbol, context, query, plan_for, answer, plan, generate, validate, locate, dependents, read and explain — plus
-`snapshot://` resources and seven prompts. Its reads come from the snapshot rather than the working
-tree, so an excluded file stays excluded and a redacted value stays redacted, and
-`snapshot_validate` answers the question an agent otherwise cannot ask: is the context I was given
-still true?
+The MCP server exposes 7 tools — impact, context, locate, read, validate, explain and generate — plus
+`snapshot://` resources and seven prompts. Reads are live by default: uncommitted edits and new files
+are overlaid in memory, no snapshot directory is required, an excluded file stays excluded and a
+redacted value stays redacted. `snapshot_validate` still answers the question an agent otherwise
+cannot ask: is the context I was given still true?
 
 It speaks both protocol eras, including the `2026-07-28` revision: stateless `server/discover`,
 required `MCP-Protocol-Version`/`Mcp-Method`/`Mcp-Name` HTTP headers, cache hints on every
@@ -274,8 +286,11 @@ others.
 | :--- | :--- |
 | [Installation](https://github.com/ankurhalder/codebase-snapshot/blob/main/docs/install.md) | Every client, version pinning, agent skill install |
 | [CLI reference](https://github.com/ankurhalder/codebase-snapshot/blob/main/docs/cli.md) | Commands, options, exit codes, examples |
-| [Impact reports](https://github.com/ankurhalder/codebase-snapshot/blob/main/docs/impact.md) | `impact`: changed files, transitive importers, candidate tests and the limits of the answer |
+| [Impact reports](https://github.com/ankurhalder/codebase-snapshot/blob/main/docs/impact.md) | `impact`: symbol-pruned callers, candidate tests, routes, cycles and the limits of the answer |
+| [Briefs](https://github.com/ankurhalder/codebase-snapshot/blob/main/docs/brief.md) | `brief`: one redacted review pack with a trust stamp and every omission named |
 | [Configuration](https://github.com/ankurhalder/codebase-snapshot/blob/main/docs/configuration.md) | Every setting, all 25 presets, budgets, hooks, secrets |
+| [LLM codebase context](https://github.com/ankurhalder/codebase-snapshot/blob/main/docs/llm-codebase-context.md) | What it is, why a raw dump fails, and the four practical approaches |
+| [MCP server for a codebase](https://github.com/ankurhalder/codebase-snapshot/blob/main/docs/mcp-server-for-codebase.md) | Setup for Claude, Cursor and generic clients; the seven tools, security and limits |
 | [Snapshot output](https://github.com/ankurhalder/codebase-snapshot/blob/main/docs/output.md) | Directory layout and the full manifest schema |
 | [Health audit](https://github.com/ankurhalder/codebase-snapshot/blob/main/docs/health.md) | Leak, integrity and token audit of a generated snapshot |
 | [In the browser](https://github.com/ankurhalder/codebase-snapshot/blob/main/docs/serve.md) | `serve`: a local page to generate, preview and download a snapshot |
@@ -286,12 +301,16 @@ others.
 | [Benchmarks](https://github.com/ankurhalder/codebase-snapshot/blob/main/docs/benchmarks.md) | Reproducible token and time numbers for the three modes |
 | [Security review](https://github.com/ankurhalder/codebase-snapshot/blob/main/docs/security-review.md) | Threat model, controls, tests and residual risks |
 | [Deploy](https://github.com/ankurhalder/codebase-snapshot/blob/main/docs/deploy.md) | Container, compose and systemd, with the token requirement |
-| [Migrating](https://github.com/ankurhalder/codebase-snapshot/blob/main/docs/migration.md) | What changed from 0.12.14 to 0.20.14, and the behaviour changes that matter |
+| [Migrating](https://github.com/ankurhalder/codebase-snapshot/blob/main/docs/migration.md) | What changed in 0.21.0: seven MCP tools, live reads, and the new flags |
 | [Workspaces](https://github.com/ankurhalder/codebase-snapshot/blob/main/docs/workspace.md) | `--workspace`: one snapshot per member, plus the index |
 | [Token budget](https://github.com/ankurhalder/codebase-snapshot/blob/main/docs/budget.md) | `--budget-tokens`: whole files chosen to fit a limit, not torn to fit a part |
-| [The brief](https://github.com/ankurhalder/codebase-snapshot/blob/main/docs/brief.md) | The half of PROMPT.md only you can write, and what is refused |
 | [AI agents](https://github.com/ankurhalder/codebase-snapshot/blob/main/docs/agent.md) | The contract, the skill, what an agent should avoid |
-| [MCP server](https://github.com/ankurhalder/codebase-snapshot/blob/main/docs/mcp.md) | 27 tools, resources, both protocol eras, modern HTTP conformance |
+| [MCP server](https://github.com/ankurhalder/codebase-snapshot/blob/main/docs/mcp.md) | 7 tools, resources, both protocol eras, modern HTTP conformance |
+| [MCP tools](https://github.com/ankurhalder/codebase-snapshot/blob/main/docs/tools.md) | Every tool schema and an example call |
+| [snapshot_context](https://github.com/ankurhalder/codebase-snapshot/blob/main/docs/answer.md) | One question, cited line windows, a hard token budget |
+| [Glossary](https://github.com/ankurhalder/codebase-snapshot/blob/main/docs/glossary.md) | Codebase snapshot, token budget, manifest, drift, MCP and agent experience |
+| [FAQ](https://github.com/ankurhalder/codebase-snapshot/blob/main/docs/faq.md) | Direct answers about MCP, tokens, secrets, CI and comparisons |
+| [All documentation](https://github.com/ankurhalder/codebase-snapshot/blob/main/docs/contents.md) | Every page, grouped by the job you are doing |
 | [Troubleshooting](https://github.com/ankurhalder/codebase-snapshot/blob/main/docs/troubleshooting.md) | Every message and what to do about it |
 | [Changelog](https://github.com/ankurhalder/codebase-snapshot/blob/main/CHANGELOG.md) | Release history and breaking changes |
 
@@ -319,7 +338,7 @@ Security reports: [SECURITY.md](https://github.com/ankurhalder/codebase-snapshot
 [MIT](https://github.com/ankurhalder/codebase-snapshot/blob/main/LICENSE) © Ankur Halder
 
 <p align="center">
-  <sub>Built by <a href="https://ankurhalder.com" rel="author">Ankur Halder</a> ·
+  <sub>Built by <a href="https://github.com/ankurhalder" rel="author">Ankur Halder</a> ·
   <a href="https://ankurhalder.github.io/codebase-snapshot/">documentation</a> ·
   <a href="https://www.npmjs.com/package/codebase-snapshot">npm</a></sub>
 </p>

@@ -75,7 +75,7 @@ test("a modern request without server/discover succeeds and carries cache hints"
   assert.equal(body.result.resultType, "complete");
   assert.equal(body.result.ttlMs, 0);
   assert.equal(body.result.cacheScope, "private");
-  assert.ok(body.result.tools.length >= 20);
+  assert.ok(body.result.tools.length === 7);
 });
 
 test("every cacheable modern operation carries ttlMs and cacheScope", async (t) => {
@@ -134,17 +134,17 @@ test("the required modern headers are enforced before dispatch", async (t) => {
     },
     {
       label: "missing name for tools/call",
-      request: modern(24, "tools/call", { name: "snapshot_status", arguments: {} }),
+      request: modern(24, "tools/call", { name: "snapshot_validate", arguments: { mode: "status" } }),
       code: -32020,
     },
     {
       label: "wrong name for tools/call",
-      request: modern(25, "tools/call", { name: "snapshot_status", arguments: {} }, { name: "snapshot_read" }),
+      request: modern(25, "tools/call", { name: "snapshot_validate", arguments: { mode: "status" } }, { name: "snapshot_read" }),
       code: -32020,
     },
     {
       label: "malformed base64 name",
-      request: modern(26, "tools/call", { name: "snapshot_status", arguments: {} }, { name: "=?base64?!!!!?=" }),
+      request: modern(26, "tools/call", { name: "snapshot_validate", arguments: { mode: "status" } }, { name: "=?base64?!!!!?=" }),
       code: -32020,
     },
   ];
@@ -166,8 +166,8 @@ test("the required modern headers are enforced before dispatch", async (t) => {
 test("a base64-encoded Mcp-Name is decoded before comparison", async (t) => {
   const root = fixture(t);
   const transport = await serve(t, root);
-  const encoded = Buffer.from("snapshot_status", "utf8").toString("base64");
-  const request = modern(30, "tools/call", { name: "snapshot_status", arguments: {} }, {
+  const encoded = Buffer.from("snapshot_validate", "utf8").toString("base64");
+  const request = modern(30, "tools/call", { name: "snapshot_validate", arguments: { mode: "status" } }, {
     name: "=?base64?" + encoded + "?=",
   });
   const response = await fetch(transport.url, request.init);

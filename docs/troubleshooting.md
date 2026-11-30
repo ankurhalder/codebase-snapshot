@@ -40,9 +40,9 @@ problem, and for an option the command does not take it also names the commands 
 
 ```
 ❌ --watch does not apply to `report` and was not applied. It is accepted by: `generate`.
-❌ --cwd does not apply to `describe` and was not applied. It is accepted by: `generate`, `validate`, `report`, `explain`, `init`, `setup`, `skill`, `mcp`.
-❌ --max-part-bytes does not apply to `report` and was not applied. It is accepted by: `generate`, `validate`, `explain`, `init`, `setup`.
-❌ Unknown --mode "bogus". Expected one of: generate, validate, check, report, init, setup, explain, diff, describe, skill, mcp.
+❌ --cwd does not apply to `describe` and was not applied. It is accepted by: `generate`, `validate`, `report`, `impact`, `brief`, `explain`, `init`, `setup`, `skill`, `mcp`, `health`, `serve`.
+❌ --max-part-bytes does not apply to `report` and was not applied. It is accepted by: `generate`, `validate`, `init`, `setup`.
+❌ Unknown --mode "bogus". Expected one of: generate, validate, check, report, impact, brief, init, setup, explain, diff, describe, skill, mcp, health, update, serve.
 ```
 
 Nothing is silently ignored — that is the point of the message. The per-option `Applies to`
@@ -61,20 +61,20 @@ there, as are `--skeleton`, `--sarif` and `--max-part-tokens`. `--mode` names th
 | `--autopilot sets a project up and writes a config; --no-config ignores config files. Pass one or the other.` | The two flags contradict each other. Drop one. |
 | `--no-install only applies to \`setup\`, or to \`generate --autopilot\`.` | The install only happens during a setup. Drop the flag, or add `--autopilot`. |
 | `--preset does not apply to \`generate\` and was not applied. It is accepted by: \`init\`, \`setup\`. To scope a run, set include/excludePatterns/preset in snapshot.config.ts (or run \`codebase-snapshot init\` to generate one).` | `--preset`, `--include`, `--exclude`, `--yes` and `--force` configure `init` and `setup`, which write them into the config. Set them at generation time in `snapshot.config.ts` instead. |
-| `--skip-artifacts does not apply to \`report\` and was not applied. It is accepted by: \`generate\`, \`validate\`, \`explain\`, \`init\`, \`setup\`.` | `report` reads the manifest and prints it, so the generation settings are rejected there. Run `generate` with the artifact selection you want. |
-| `Unknown --mode "bogus". Expected one of: generate, validate, check, report, init, setup, explain, diff, describe, skill, mcp.` | `--mode` names the command the run uses; `mcp` is one of the accepted names. Pass the command positionally unless a wrapper builds the argument list. |
+| `--skip-artifacts does not apply to \`report\` and was not applied. It is accepted by: \`generate\`, \`validate\`, \`init\`, \`setup\`.` | `report` reads the manifest and prints it, so the generation settings are rejected there. Run `generate` with the artifact selection you want. |
+| `Unknown --mode "bogus". Expected one of: generate, validate, check, report, impact, brief, init, setup, explain, diff, describe, skill, mcp, health, update, serve.` | `--mode` names the command the run uses; every command is an accepted name. Pass the command positionally unless a wrapper builds the argument list. |
 | `--install does not apply to \`generate\` and was not applied. It is accepted by: \`skill\`.` | `--install` and `--target` configure `skill` only. |
 | `--cwd directory does not exist: …` / `--cwd is not a directory: …` | Point `--cwd` at an existing repository directory. |
 | `--out-dir requires a value (received an empty string).` | An unset shell variable expanded to nothing. Quote it or drop the flag. Every string option rejects `""` rather than silently using the default. |
 | `--max-part-bytes received a value that looks like another flag (for example a negative number). Use the "--option=value" form, and note that sizes must be positive.` | A negative number reads as a flag. Use `--max-part-bytes=-5`, and note that sizes must be positive. |
 | `Unknown preset "nope". Expected one of: …` | The message lists all 25 valid names. |
-| `--target must be one of: claude, cursor, all (received "bogus").` | Fix the value. |
+| `--target must be one of: agents, claude, cursor, all (received "bogus").` | Fix the value. |
 | `diff expects exactly two arguments …` / `explain expects exactly one path.` | Fix the arity. |
 
-The `agents` target was removed in 4.1.1: `skill --install` writes only into the two registries
-agent tools read by name (`.claude/skills/` and `.cursor/rules/`) and never writes `AGENTS.md`,
-which is your repository's own agent contract. To put the skill there, print it and paste it
-yourself: `codebase-snapshot skill >> AGENTS.md`.
+`skill --install` writes into the three registries agent tools read by name
+(`.agents/skills/`, `.claude/skills/` and `.cursor/rules/`) and never writes `AGENTS.md`, which is
+your repository's own agent contract. To put the skill there, print it and paste it yourself:
+`codebase-snapshot skill >> AGENTS.md`. `--with-mcp` additionally merges an entry into `.mcp.json`.
 
 ## Exit code 1 — the state was wrong
 
@@ -404,7 +404,7 @@ repository, or scan a local checkout.
 
 ### `This snapshot has no reports/log.md`
 
-`snapshot_history` reads an opt-in report. Generate with `includeLogs` (MCP) or
+The history resource reads an opt-in report. Generate with `includeLogs` (MCP) or
 `--include-logs <n>` (CLI); the commit subjects are repository content, so the report is not written
 unless asked for.
 ## The snapshot is too big

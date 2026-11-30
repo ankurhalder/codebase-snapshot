@@ -214,3 +214,9 @@ context for the code that is being asked about.
 - [Configuration](configuration.md) — every setting and its default
 - [Snapshot output](output.md) — what each artifact contains
 - [Comparing with other tools](vs-repomix.md)
+
+## Related
+
+- [LLM codebase context](llm-codebase-context.md) — what context is and why a raw dump fails.
+- [MCP server for a codebase](mcp-server-for-codebase.md) — the live alternative when the client supports MCP.
+- [All documentation](contents.md) — every guide and reference.

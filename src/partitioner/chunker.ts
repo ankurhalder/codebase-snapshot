@@ -652,12 +652,42 @@ function applyTruncatedContent(
   // Lines not present **in full**. A byte cut can stop inside a line, which leaves no whole
   // line missing while still losing part of the last one; naming that line is how a reader
   // learns the body is short without the manifest pretending a clean prefix was emitted.
-  file.omittedRanges =
-    keptLines >= file.originalLines
-      ? file.originalLines > 0
-        ? [[file.originalLines, file.originalLines]]
-        : []
-      : [[keptLines + 1, file.originalLines]];
+  const priorGap = file.omittedRanges;
+  const lines = content.split("\n");
+  const noticeAt = lines.findIndex(
+    (line) => OMISSION_NOTICE_LINE.test(line) || line.trim() === SECTION_TRUNCATION_NOTICE
+  );
+  if (
+    noticeAt >= 0 &&
+    priorGap !== undefined &&
+    priorGap.length === 1 &&
+    priorGap[0] !== undefined
+  ) {
+    const headKept = lines
+      .slice(0, noticeAt)
+      .filter((line) => !OMISSION_NOTICE_LINE.test(line) && line.trim() !== SECTION_TRUNCATION_NOTICE).length;
+    const tailKept = lines
+      .slice(noticeAt + 1)
+      .filter((line) => !OMISSION_NOTICE_LINE.test(line) && line.trim() !== SECTION_TRUNCATION_NOTICE).length;
+    const gapEnd = priorGap[0][1];
+    const headStart = Math.min(file.originalLines, headKept + 1);
+    const ranges: Array<[number, number]> = [];
+    if (tailKept === 0) {
+      ranges.push([headStart, file.originalLines]);
+    } else {
+      if (headStart <= gapEnd) ranges.push([headStart, gapEnd]);
+      const tailStart = gapEnd + tailKept + 1;
+      if (tailStart <= file.originalLines) ranges.push([tailStart, file.originalLines]);
+    }
+    file.omittedRanges = ranges.length === 0 ? [[file.originalLines, file.originalLines]] : ranges;
+  } else {
+    file.omittedRanges =
+      keptLines >= file.originalLines
+        ? file.originalLines > 0
+          ? [[file.originalLines, file.originalLines]]
+          : []
+        : [[keptLines + 1, file.originalLines]];
+  }
   file.includedBytes = Buffer.byteLength(content, "utf8");
   file.includedLines = countBodyLines(content);
 }
@@ -945,7 +975,7 @@ export function fenceForText(content: string, minimum: number): string {
  * A `full` file is about to print every line of itself three lines below, so a pretty-printed
  * JSON summary above it lists every variable, import and export the reader is about to read
  * anyway — 30 duplicated lines for a 12-line file. The summary is still computed, still recorded
- * in `manifest.json`, and still what `snapshot_locate` and `snapshot_dependents` answer from; it
+ * in `manifest.json`, and still what `snapshot_locate` and `snapshot_impact` answer from; it
  * is only the *part* that stops repeating it. For `preview` and `signatures` the body is not the
  * file, so the summary is the only structural account the reader gets, and it stays.
  *
@@ -956,7 +986,11 @@ function renderSummary(summary: FileEntry["summary"], inclusionMode: string): st
   if (!summary) return [];
   if (typeof summary === "string") return [`- Summary: ${summary}`];
   if (inclusionMode === "full") return [];
-  return ["- Summary:", "```json", JSON.stringify(summary, null, 2), "```"];
+  // A route or symbol summary can carry a backtick run. A fixed fence let it close the JSON block
+  // and turn the rest of the summary into live Markdown.
+  const body = JSON.stringify(summary, null, 2);
+  const fence = fenceForText(body, 3);
+  return ["- Summary:", fence + "json", body, fence];
 }
 
 /**

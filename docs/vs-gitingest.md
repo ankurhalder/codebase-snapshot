@@ -72,3 +72,10 @@ once the repository is one you maintain and want context generated reproducibly.
 For a one-off look at someone else's repository, gitingest is better and always will be — it wins
 on friction, and friction is what most people are short of. This tool is for codebases you own and
 pipelines you maintain, where a ceiling, a drift check and an audit trail are the point.
+
+## Is codebase-snapshot a gitingest alternative?
+
+Only if you need a repeatable artefact rather than a quick look. gitingest wins on friction: a
+URL becomes text in a browser with no install. codebase-snapshot wins when the context has to be
+generated in CI, checked for drift, or bounded by a byte budget. For a one-off read of someone
+else's repository, use gitingest.

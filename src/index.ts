@@ -53,7 +53,9 @@ import {
   buildImportResolver,
   importsChangedFile,
   resolveSpecifier,
+  tsconfigFromWorkspace,
   tsconfigPathsFor,
+  workspaceResolutionFor,
 } from "./scanner/dependents.js";
 import type { ProjectOverview } from "./generator/overview.js";
 import { readProjectOverview } from "./generator/overview.js";
@@ -448,6 +450,7 @@ function sha256Hex(input: string | Buffer): string {
 export interface GenerateOptions {
   /** Compute the full manifest but write nothing to disk. */
   dryRun?: boolean;
+  indexOnly?: boolean;
   /** Provenance for a tree fetched from a remote, recorded in the manifest and the brief. */
   source?: Manifest["source"];
   /** Base snapshot for `--delta`: only what changed since it is written, with its dependents. */
@@ -565,15 +568,19 @@ const SKIP_PREVIEW_SUMMARIES = true;
 function buildIndexes(
   files: FileEntry[],
   tsconfigPaths: ReturnType<typeof tsconfigPathsFor>,
-  skippedSummaryImports: ReadonlyMap<string, string[]> = new Map()
+  skippedSummaryImports: ReadonlyMap<string, string[]> = new Map(),
+  workspace: ReturnType<typeof workspaceResolutionFor> | null = null
 ): ManifestIndexes {
-  const resolver = buildImportResolver(files, { tsconfig: tsconfigPaths });
+  const resolver = buildImportResolver(files, {
+    tsconfig: tsconfigPaths,
+    ...(workspace === null ? {} : { workspace }),
+  });
   const importerCounts = new Map<string, number>();
 
   // A previewed importer is in the snapshot **because** it imports the change, and
   // `SKIP_PREVIEW_SUMMARIES` above is why it has no structural summary. Filtering on
   // `isSourceSummary` therefore dropped the one edge that explains why the file is here:
-  // `snapshot_dependents` answered "0 importer(s)" for a file that has one, and `centralFiles`
+  // `impact` and `snapshot_impact` answered "0 importer(s)" for a file that has one, and `centralFiles`
   // omitted a file that really is central. The specifiers are the ones `--with-dependents`
   // already uses, from the same map; the export list was never extracted, and says so rather
   // than claiming the file exports nothing.
@@ -1716,26 +1723,30 @@ const LOCK_EMPTY_GRACE_MS = 5_000;
  * `unref`ed and dies with the parent, so a crashed run cannot leave a heartbeat behind.
  */
 const LOCK_HEARTBEAT_SOURCE = `
-const { parentPort, workerData } = require("node:worker_threads");
-const fs = require("node:fs");
-const { lockPath, intervalMs } = workerData;
-const timer = setInterval(() => {
-  try {
-    const now = new Date();
-    fs.utimesSync(lockPath, now, now);
-  } catch (err) {
-    // The lock was reclaimed or removed; nothing left to keep alive.
-  }
-}, intervalMs);
-timer.unref();
-if (parentPort) {
-  parentPort.on("message", (message) => {
-    if (message === "stop") {
-      clearInterval(timer);
-      process.exit(0);
+(async () => {
+  // Dynamic import works whether the eval worker is CommonJS or ESM. A static require here
+  // failed on Node 24 after the same change was made to the analysis worker.
+  const { parentPort, workerData } = await import("node:worker_threads");
+  const fs = await import("node:fs");
+  const { lockPath, intervalMs } = workerData;
+  const timer = setInterval(() => {
+    try {
+      const now = new Date();
+      fs.utimesSync(lockPath, now, now);
+    } catch (err) {
+      // The lock was reclaimed or removed; nothing left to keep alive.
     }
-  });
-}
+  }, intervalMs);
+  timer.unref();
+  if (parentPort) {
+    parentPort.on("message", (message) => {
+      if (message === "stop") {
+        clearInterval(timer);
+        process.exit(0);
+      }
+    });
+  }
+})();
 `;
 
 /** Starts the heartbeat and returns the function that stops it. */
@@ -1745,6 +1756,10 @@ function startLockHeartbeat(lockPath: string): () => void {
       eval: true,
       workerData: { lockPath, intervalMs: LOCK_HEARTBEAT_MS },
     });
+    // An eval worker that fails to evaluate emits "error"; without a listener that becomes an
+    // uncaught exception on the main thread. The heartbeat is optional, so a failed heartbeat
+    // must not fail the generation it is protecting.
+    worker.on("error", () => undefined);
     worker.unref();
     return () => {
       void worker.terminate().catch(() => undefined);
@@ -2521,6 +2536,7 @@ export function generateSnapshot(
     ? normalizeResolvedConfig(configInput)
     : resolveConfig((configInput as SnapshotConfig | null | undefined) ?? null);
   const dryRun = options?.dryRun ?? false;
+  const indexOnly = options?.indexOnly === true;
   // A caller that will have to clean up after a terminated worker supplies this; a normal run
   // gets a fresh identity that is also recorded in the staging marker.
   const runId = options?.runId ?? crypto.randomUUID();
@@ -2576,7 +2592,7 @@ export function generateSnapshot(
   });
 
   /** Paths the scope removed before the scan; recorded in `skipped[]` after the loop. */
-  const unchangedPaths: string[] = [];
+  const droppedReasons = new Map<string, "unchanged" | "not-selected">();
 
   // Without `--with-dependents` the scope is a plain path set, so it is applied to the candidate
   // list and the dropped files are never opened. `--with-dependents` cannot be answered from a
@@ -2585,7 +2601,7 @@ export function generateSnapshot(
     changedPaths !== null && config.withDependents !== true
       ? collection.files.filter((relativePath) => {
           if (changedPaths.has(relativePath)) return true;
-          unchangedPaths.push(relativePath);
+          droppedReasons.set(relativePath, "unchanged");
           return false;
         })
       : collection.files;
@@ -2898,9 +2914,11 @@ export function generateSnapshot(
    * the large-file count, redaction findings, warnings and the monolith bodies — or the snapshot
    * reports the statistics of files it does not contain.
    */
-  const narrowTo = (keep: Set<string>): void => {
+  const narrowTo = (keep: Set<string>, reason: "unchanged" | "not-selected"): void => {
     for (const file of files) {
-      if (!keep.has(file.relativePath)) unchangedPaths.push(file.relativePath);
+      if (!keep.has(file.relativePath) && !droppedReasons.has(file.relativePath)) {
+        droppedReasons.set(file.relativePath, reason);
+      }
     }
 
     const kept = files.filter((file) => keep.has(file.relativePath));
@@ -2934,9 +2952,11 @@ export function generateSnapshot(
   // stays after the scan.
   if (changedScope !== null && changedPaths !== null && config.withDependents === true) {
     const keep = new Set(changedPaths);
+    const depWorkspace = workspaceResolutionFor(config.cwd, files);
     const resolver = buildImportResolver(files, {
       extraPaths: changedPaths,
-      tsconfig: tsconfigPathsFor(config.cwd),
+      tsconfig: tsconfigFromWorkspace(depWorkspace),
+      workspace: depWorkspace,
     });
     // One hop, and only one hop — `importsChangedFile` is the shared test, so `explain` and
     // `validate` answer this question with the same rule the generator applies here.
@@ -2950,7 +2970,7 @@ export function generateSnapshot(
       }
     }
 
-    narrowTo(keep);
+    narrowTo(keep, "unchanged");
   }
 
   // `--delta` narrows to what changed since a base snapshot, plus the one-hop dependents of the
@@ -2968,7 +2988,10 @@ export function generateSnapshot(
       .map((file) => file.relativePath);
     const removed = [...baseHashes.keys()].filter((relativePath) => !currentPaths.has(relativePath)).sort();
     const touched = new Set([...added, ...changed]);
-    const resolver = buildImportResolver(files, { tsconfig: tsconfigPathsFor(config.cwd) });
+    const resolver = buildImportResolver(files, {
+      tsconfig: tsconfigPathsFor(config.cwd),
+      workspace: workspaceResolutionFor(config.cwd, files),
+    });
     const keep = new Set(touched);
     for (const file of files) {
       const fileImports = isSourceSummary(file.summary)
@@ -2978,7 +3001,7 @@ export function generateSnapshot(
       if (importsChangedFile(file.relativePath, fileImports, touched, resolver)) keep.add(file.relativePath);
     }
     const unchanged = files.filter((file) => !keep.has(file.relativePath)).map((file) => file.relativePath);
-    narrowTo(keep);
+    narrowTo(keep, "unchanged");
     deltaBlock = {
       base: {
         path: options.deltaBase.path,
@@ -3019,6 +3042,7 @@ export function generateSnapshot(
     } as unknown as Manifest;
     const plan = planForQuestion(pseudo, options.slice.question, {
       ...(options.slice.maxTokens === undefined ? {} : { maxTokens: options.slice.maxTokens }),
+      cwd: config.cwd,
     });
     // The question is written into manifest.json, PROMPT.md and reports/selection.md. It can
     // contain a credential the caller is probing for; masking it here means those artifacts cannot
@@ -3027,7 +3051,7 @@ export function generateSnapshot(
     const recordedQuestion = maskProse(options.slice.question, config.secretRules, "slice-question");
     const keep = new Set(plan.files.map((file) => file.path));
     const scanned = files.length;
-    narrowTo(keep);
+    narrowTo(keep, "not-selected");
     sliceBlock = {
       question: recordedQuestion,
       budgetTokens: plan.budgetTokens,
@@ -3059,7 +3083,10 @@ export function generateSnapshot(
   if (options?.budgetTokens !== undefined) {
     const budget = Math.max(500, options.budgetTokens);
     const importers = new Map<string, number>();
-    const resolver = buildImportResolver(files, { tsconfig: tsconfigPathsFor(config.cwd) });
+    const resolver = buildImportResolver(files, {
+      tsconfig: tsconfigPathsFor(config.cwd),
+      workspace: workspaceResolutionFor(config.cwd, files),
+    });
     for (const file of files) {
       const summary = file.summary;
       if (!isSourceSummary(summary)) continue;
@@ -3149,7 +3176,7 @@ export function generateSnapshot(
         if (kept) symbolsKept += summary.exports.length;
       }
     }
-    narrowTo(keep);
+    narrowTo(keep, "not-selected");
     budgetBlock = {
       maxTokens: budget,
       usedTokens: used,
@@ -3188,26 +3215,17 @@ export function generateSnapshot(
   // Files the scope removed are recorded the same way whether they were filtered before the scan
   // or after it. `unchanged` is deliberately a different statement from `excluded`: the file is
   // includable and simply did not move.
-  if (changedScope !== null || options?.deltaBase !== undefined) {
-    const detail =
-      changedScope !== null
-        ? `not ${changedScope.detail}`
-        : "identical to the base snapshot given with --delta";
-    for (const relativePath of unchangedPaths) {
-      skipped.push({ path: relativePath, reason: "unchanged", detail });
-    }
-  } else if (options?.slice !== undefined || options?.budgetTokens !== undefined) {
-    // A slice dropped these because the planner did not choose them for this question, which is a
-    // different statement from "unchanged" and must not be filed as one.
-    for (const relativePath of unchangedPaths) {
-      skipped.push({
-        path: relativePath,
-        reason: "not-selected",
-        detail:
-          options?.slice === undefined
+  if (droppedReasons.size > 0) {
+    for (const [relativePath, reason] of droppedReasons) {
+      const detail =
+        reason === "not-selected"
+          ? options?.slice === undefined
             ? "did not fit the --budget-tokens budget"
-            : "not selected for the --slice question at the given budget",
-      });
+            : "not selected for the --slice question at the given budget"
+          : changedScope !== null
+            ? `not ${changedScope.detail}`
+            : "identical to the base snapshot given with --delta";
+      skipped.push({ path: relativePath, reason, detail });
     }
   }
 
@@ -3394,7 +3412,7 @@ export function generateSnapshot(
       includeSensitiveFiles: config.includeSensitiveFiles,
       ...(config.stripComments === true ? { stripComments: true } : {}),
       // The other three settings the digest covers and the manifest did not record: without them a
-      // validator (or `snapshot_review`) had no way to reconstruct the run, so a snapshot taken
+      // validator had no way to reconstruct the run, so a snapshot taken
       // with `--remove-empty-lines`, `--pack` or `--include-logs 3` looked stale forever.
       ...(config.removeEmptyLines === true ? { removeEmptyLines: true } : {}),
       ...(config.pack === null ? {} : { pack: config.pack }),
@@ -3473,7 +3491,15 @@ export function generateSnapshot(
     },
     layers: layerCounts,
     kinds: kindCounts,
-    indexes: buildIndexes(files, tsconfigPathsFor(config.cwd), skippedSummaryImports),
+    indexes: (() => {
+      const workspace = workspaceResolutionFor(config.cwd, files);
+      return buildIndexes(
+        files,
+        tsconfigFromWorkspace(workspace),
+        skippedSummaryImports,
+        workspace
+      );
+    })(),
     parts: parts.map((part) => part.metadata),
     files: files.map((file) => {
       const { content: _content, ...rest } = file;
@@ -3555,6 +3581,9 @@ export function generateSnapshot(
   // artifact carries the marker but a reader of the manifest learns nothing, so the
   // truncation is also a warning. Built here — before the monolith embeds this
   // manifest — so both views agree.
+  if (indexOnly) {
+    return manifest;
+  }
   let projectTree: string | null = null;
   if (config.artifacts.projectTree) {
     projectTree = generateProjectTree(files.map((file) => file.relativePath));
@@ -3651,19 +3680,19 @@ export function generateSnapshot(
   // Rendered from the same manifest the reader gets, so the prompt cannot name a part, an
   // omission or a fingerprint that this run did not produce.
   // Everything the brief reproduces from outside the manifest - commits, the project summary,
-    // the owner file - is user input and goes through the same masking as any other name.
-    const promptText = artifacts.prompt
-      ? generatePrompt(manifest, artifacts, {
-          slots: config.attachmentSlots,
-          task: config.promptTask,
-          brief: maskOwnerBrief(config.brief, config.secretRules),
-          history: recentCommits(config.cwd).map((commit) => ({
-            subject: maskProse(commit.subject, config.secretRules, "git-log"),
-            body: maskProse(commit.body, config.secretRules, "git-log"),
-          })),
-          overview: maskOverview(readProjectOverview(config.cwd), config.secretRules),
-        })
-      : null;
+  // the owner file - is user input and goes through the same masking as any other name.
+  const promptText = artifacts.prompt
+    ? generatePrompt(manifest, artifacts, {
+        slots: config.attachmentSlots,
+        task: config.promptTask,
+        brief: maskOwnerBrief(config.brief, config.secretRules),
+        history: recentCommits(config.cwd).map((commit) => ({
+          subject: maskProse(commit.subject, config.secretRules, "git-log"),
+          body: maskProse(commit.body, config.secretRules, "git-log"),
+        })),
+        overview: maskOverview(readProjectOverview(config.cwd), config.secretRules),
+      })
+    : null;
   if (promptText !== null) manifest.artifacts.prompt = artifactRecord(promptText);
   if (projectTree !== null) manifest.artifacts.projectTree = artifactRecord(projectTree);
   // A narrowed snapshot explains its own selection. Rendered here, before the monolith embeds the
@@ -4268,20 +4297,53 @@ export { truncateToBytes } from "./partitioner/preview.js";
 export { estimateTokens, bytesForTokens, formatTokens } from "./tokenize.js";
 export { HOOK_MARKER, installPreCommitHook } from "./agent/hook.js";
 export type { HookInstallResult } from "./agent/hook.js";
-export { resolveChangedScope } from "./scanner/changed.js";
+export { resolveChangedScope, resolveDiffBase, resolveDiffChangedLines, assertUsableRef } from "./scanner/changed.js";
 // The import graph moved to its own module so `explain` and `validate` can apply the same
 // `--with-dependents` hop the generator applies; it stays on the public surface from here.
 export {
   buildImportResolver,
   importsChangedFile,
   resolveSpecifier,
+  resolveSpecifierDetailed,
+  tsconfigFromWorkspace,
   tsconfigPathsFor,
+  workspaceResolutionFor,
 } from "./scanner/dependents.js";
-export type { ImportCandidate, ImportResolver } from "./scanner/dependents.js";
+export type {
+  ConfigPathEntry,
+  ImportCandidate,
+  ImportResolver,
+  PackageAliasMap,
+  ResolvedSpecifier,
+  TsconfigPaths,
+  WorkspaceResolutionContext,
+} from "./scanner/dependents.js";
 export { importsOfFile, importsOfText } from "./ast/imports.js";
 export { isSkeletonizable, isTsxFileName, skeletonizeTypeScript } from "./ast/skeleton.js";
+export {
+  DEFAULT_MAX_PROGRAM_FILES,
+  createScopedProgram,
+  findMultipleSymbolReferences,
+  findSymbolReferences,
+  resolvePreciseChangedCallers,
+} from "./ast/ts-program.js";
+export type {
+  MultiSymbolReferencesOptions,
+  MultiSymbolReferencesResult,
+  PreciseCallersOptions,
+  PreciseCallersResult,
+  ScopedProgram,
+  ScopedProgramOptions,
+  SymbolQueryTarget,
+  SymbolReference,
+  SymbolReferencesOptions,
+  SymbolReferencesResult,
+  TsProgramFile,
+} from "./ast/ts-program.js";
 export { generateSarifReport } from "./generator/sarif.js";
 export { workerEntry } from "./mcp/generate-worker.js";
+export { buildBrief } from "./brief.js";
+export { planTestRun, runTestPlan } from "./runner.js";
 export type { ChangedScope, ChangedScopeRequest } from "./scanner/changed.js";
 export { fenceForContent, fenceForText } from "./partitioner/chunker.js";
 

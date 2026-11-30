@@ -223,7 +223,7 @@ test("a manifest over the single-read limit is refused, never truncated", async 
   assert.equal(response.error.code, -32000);
   assert.equal(response.error.data.uri, "snapshot://manifest");
   assert.ok(response.error.data.bytes > MAX_RESOURCE_BYTES);
-  assert.match(response.error.message, /snapshot_locate|snapshot_read|snapshot_status/);
+  assert.match(response.error.message, /snapshot_locate|snapshot_read|snapshot_validate/);
   assert.match(response.error.message, /above/i);
 });
 
@@ -299,7 +299,7 @@ test("snapshot_generate refuses an outDir outside the served root", async (t) =>
 
   // The read tools take the same argument and obey the same rule, so a probe cannot look at a
   // manifest outside the root either.
-  const status = await call("snapshot_status", { outDir: outside }, context);
+  const status = await call("snapshot_validate", { outDir: outside, mode: "status" }, context);
   assert.equal(status.isError, true, status.text);
 });
 
@@ -343,7 +343,7 @@ test("a refused root names the flag that actually serves another directory", asy
   });
   const context = contextFor(root);
 
-  const refused = await call("snapshot_status", { root: ".." }, context);
+  const refused = await call("snapshot_validate", { root: "..", mode: "status" }, context);
   assert.equal(refused.isError, true, refused.text);
   assert.match(refused.text, /--cwd/, "the advice must be a flag the CLI accepts");
   assert.doesNotMatch(refused.text, /--root/, "mcp --root is an unknown option");

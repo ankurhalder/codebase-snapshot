@@ -43,7 +43,7 @@ function documented() {
 
 test("every tool the reference documents exists", () => {
   const entries = documented();
-  assert.ok(entries.length >= 20, "the page documents the tool set: " + entries.length);
+  assert.equal(entries.length, tools.size, "the page documents the tool set: " + entries.length);
   for (const entry of entries) {
     assert.ok(tools.has(entry.name), entry.name + " is a real tool");
   }

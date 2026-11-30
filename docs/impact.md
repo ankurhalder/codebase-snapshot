@@ -1,88 +1,102 @@
 # Impact reports
 
-`codebase-snapshot impact` answers one question from the existing snapshot:
+`codebase-snapshot impact` answers one question before a change is opened for review: **what does
+this change reach, and which tests are candidates?** It is not a code graph for browsing. It is a
+bounded, evidence-carrying report built from the same import resolver the generator uses, with a
+`trust` envelope that says how fresh and complete the answer is.
 
-> What should I inspect before merging this change, and what source edge put each item on the list?
-
-It is not a second scanner. It reads `manifest.json`, resolves the change through the same import
-resolver the generator used, and walks the **reverse** import graph. The snapshot stays the source
-of truth; the report is a view over it.
-
-## Quick start
+## Run it
 
 ```bash
-# Against a branch or commit
-npx codebase-snapshot impact --diff main
-
-# Against explicit paths, without git
-npx codebase-snapshot impact --paths src/lib/jwt.ts,src/routes/login.ts
-
-# Machine-readable
-npx codebase-snapshot impact --diff main --format json
+codebase-snapshot impact --diff HEAD
+codebase-snapshot impact --paths src/impact.ts,src/cli.ts --format markdown
+codebase-snapshot impact --diff origin/main --tests-paths
+codebase-snapshot impact --diff HEAD --run
 ```
 
-The snapshot must already exist. `impact` never generates, rescans or rewrites it; if
-`manifest.json` is missing, the command exits `1` and says to run `generate` first.
+With neither `--diff` nor `--paths`, the base is `HEAD`. The change set includes committed,
+staged, unstaged and untracked changes relative to the ref. A ref beginning with `-` is refused;
+`shell: false` is used for every git invocation.
 
-## What the report contains
+The report works without a generated snapshot. A current `manifest.json` is reused, changed and
+new files are overlaid in memory, and a repository with no snapshot is scanned in memory. Nothing
+is written into the repository. `--no-live` requires the persisted snapshot instead.
+
+## What is in the report
 
 | Field | Meaning |
 | :-- | :-- |
-| `changed[]` | Every changed path, with `inSnapshot` and `deleted`. A path outside the snapshot carries a `reason`; it is not silently treated as safe. |
-| `affected[]` | The reverse-import closure, excluding test files. Each entry has `distance`, `via` (the file it was reached from) and `specifier` (the raw import that produced the edge). Tests are listed separately so the production blast radius stays readable. |
-| `tests[]` | Test files that directly import a changed or affected file. These are **candidate tests**, never a claim of runtime coverage. |
-| `unresolved[]` | Repository-internal imports (relative or configured alias) from the affected set that did not resolve. Bare packages and Node built-ins are outside the repository, not broken edges. |
-| `snapshot` | The manifest label, fingerprint, generation time and recorded git commit. |
-| `warnings[]` | Empty change set, paths outside the snapshot, deletions, a dirty manifest, or a truncated result. |
-| `truncated` | True when `--max-results` stopped the walk. Increase the limit for a full answer. |
+| `changed[]` | Path, whether it is in the snapshot, whether it is deleted, and why it is absent when it is. |
+| `affected[]` | One entry per impacted file: `distance`, `via`, the exact `specifier`, `confidence` (how the edge resolved), `impactKind` and `matchedSymbols`. |
+| `tests[]` | Candidate tests, with the files they cover. These are import relationships, never runtime coverage. |
+| `unresolved[]` | Repository-internal imports that did not resolve. Bare packages and Node built-ins are outside the repository and are not listed. |
+| `routesAffected[]` | Route files in the changed or affected set, with the methods their summaries recorded. |
+| `prunedByBarrel` | Barrel edges rejected because they do not consume the changed symbol. |
+| `cycles` | Import cycles in the impacted subgraph, with `--include-cycles`. |
+| `imports` | Outgoing dependencies of changed files, with `--include-imports`. |
+| `trust` | Index source, freshness, coverage, redaction and omission counts, and named partial reasons. |
+| `truncated` / `limits` | Whether `--max-results` cut the list, and the bounds that applied. |
 
-The JSON form is stable and is what `--format json` writes to stdout. Text mode writes the human
-report to stderr, consistent with the rest of the CLI.
+Test files are excluded from `affected[]` and listed in `tests[]`. A file that changed from full to
+preview is still a file: the node is present, the body may not be.
 
-## Resolution rules
+## How an edge is decided
 
-- The resolver is the generator's: `tsconfig` `baseUrl`/`paths` aliases, relative paths,
-  directory indexes and the same case-folding behaviour as the host filesystem.
-- A changed path that is not in the snapshot is added to the resolver as a tombstone. Its former
-  importers can still resolve, which is the edge a deletion most needs; the report then marks the
-  path `deleted` when it is absent from the working tree.
-- Imports that do not resolve are reported; they are never guessed into an edge.
-- Only the reverse direction is walked. A changed file's own imports are not "affected"; they are
-  what the change depends on, not what depends on the change.
+1. The changed file is resolved against the manifest. A deleted path, an unknown path, a non-TypeScript
+   file and a paths-only run seed a wildcard. A `--diff` run maps the new-side hunks to the exported
+   declarations whose line spans they overlap; an edit outside every declaration widens to a wildcard.
+2. Reverse importers are walked. The walk reads the importing file's `importBindings` and
+   `reExportBindings`, not just the specifier:
+   - `import { foo as f }` matches the original `foo`;
+   - `export * from "./a"` propagates the symbol set;
+   - `export { foo as publicFoo }` maps `foo` to `publicFoo`;
+   - `export * as ns` propagates `ns`;
+   - CommonJS destructured `require()` and dynamic `import()` are file-level edges;
+   - a pure barrel is traversed but not reported as an affected consumer.
+3. If a barrel edge matches nothing in the incoming symbol set, it is pruned and counted. A consumer
+   of a *different* export is not reported.
+4. Direct or transitive importers are reported with the exact hop that reached them. Tests are collected
+   when their import consumes the impacted symbol set.
 
-## Limits
+The compiler pass behind `--precise` is bounded to 2,500 files and four seconds. It follows
+`getAliasedSymbol` through aliases and returns only path/line/name references, never source text. Above
+the cap or past the deadline the report stays partial and says why; it never silently falls back.
 
-`--depth` (default 3, maximum 8) and `--max-results` (default 200, maximum 1000) bound the walk.
-The report states the limits it used. A result that hits the ceiling is marked `truncated` and
-carries a warning; it is not presented as complete.
+## Tests
 
-## MCP
+`tests[]` is a **candidate list**. A candidate test imports a changed or affected file. It may not
+exercise the changed behaviour, and no coverage claim is made. `--tests-paths` prints one path per
+line for a CI step. `--run` invokes the repository's own runner:
 
-The same engine is exposed as `snapshot_impact`:
+- Vitest: `node node_modules/vitest/vitest.mjs related <changed...> --run`
+- Jest: `node node_modules/jest/bin/jest.js --findRelatedTests <changed...> --runInBand`
+- node:test: `node --test <candidate tests>`
 
-```json
-{
-  "name": "snapshot_impact",
-  "arguments": { "base": "main", "depth": 3, "maxResults": 200 }
-}
-```
+No package manager, shell or network is used. A change to a build, test or workspace configuration
+adds a warning that the selective run may be incomplete; run the full suite too.
 
-Pass `paths` instead of `base` to name the change directly. The tool is read-only; only
-`snapshot_generate` writes.
+## Output
+
+`--format json` is the stable contract and writes one JSON document to stdout. Text goes to stderr,
+as every human-facing command does. `--format markdown` writes a PR-ready report to stdout;
+`--format pr-comment` is accepted by `brief`, which is the page-oriented command.
+
+Exit `0` when the report was produced, `1` when the live index cannot be built or an explicit
+`--no-live` manifest is missing, and `2` for a usage error.
 
 ## What it does not claim
 
-- It does not predict runtime breakage, dynamic dispatch, reflection or generated code.
-- It does not prove test coverage; a candidate test is a static import relationship.
-- It does not claim the snapshot is current. Run `validate` for that; a dirty manifest is called
-  out in `warnings[]`.
-- It does not read excluded or sensitive files. The manifest is the boundary, and the impact
-  surface inherits it.
+- It is not runtime coverage, a call graph, or a security review.
+- It does not resolve bare package specifiers to `node_modules`, or Node built-ins.
+- It does not see a dependency created through a dynamic string the parser cannot evaluate; such a
+  path is absent rather than guessed.
+- A manifest generated from a dirty tree may describe bytes that have already moved. The `trust`
+  envelope names that condition; `validate` is the separate proof.
 
-## Exit codes
+→ [CLI reference](cli.md) · [Impact in MCP](tools.md) · [Brief](brief.md)
 
-| Code | Meaning |
-| :-- | :-- |
-| `0` | The report was produced. |
-| `1` | The manifest is missing or unreadable, or the change set could not be resolved. |
-| `2` | Usage error: both `--diff` and `--paths`, neither, an absolute path, an out-of-range depth, or another invalid flag. |
+## Related
+
+- [Briefs](brief.md) — turn an impact report into a review pack.
+- [LLM codebase context](llm-codebase-context.md) — why symbol-pruned context beats a repository dump.
+- [All documentation](contents.md) — every guide and reference.

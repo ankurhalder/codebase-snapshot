@@ -32,6 +32,7 @@ const BIN = path.join(REPO, "dist", "bin.js");
 const LEGACY_MARKER = "<!-- codebase-snapshot:skill:start -->";
 const CLAUDE_SKILL = path.join(".claude", "skills", "codebase-snapshot", "SKILL.md");
 const CURSOR_RULE = path.join(".cursor", "rules", "codebase-snapshot.mdc");
+const AGENTS_SKILL = path.join(".agents", "skills", "codebase-snapshot", "SKILL.md");
 
 function tempDir(t) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "skill-install-"));
@@ -159,10 +160,11 @@ test("--target all writes both registries and nothing else", (t) => {
   assert.equal(result.status, 0, result.output);
   assert.equal(fs.existsSync(path.join(repo, CLAUDE_SKILL)), true);
   assert.equal(fs.existsSync(path.join(repo, CURSOR_RULE)), true);
+  assert.equal(fs.existsSync(path.join(repo, AGENTS_SKILL)), true);
   assert.deepEqual(
     fs.readdirSync(repo).sort(),
-    [".claude", ".cursor", ".gitignore"],
-    "a fresh install must create the two registries and the ignore file, nothing else"
+    [".agents", ".claude", ".cursor", ".gitignore"],
+    "a fresh install must create the three registries and the ignore file, nothing else"
   );
 });
 
@@ -217,24 +219,41 @@ test("a section left by 4.1.0 is reported, never rewritten", (t) => {
   assert.equal(read(path.join(repo, "AGENTS.md")), legacy, "the block must not be touched");
 });
 
-test("--target isolation holds, and the removed `agents` target is a usage error", (t) => {
+test("--target isolation holds, and an unknown target is a usage error", (t) => {
   const root = tempDir(t);
   const expectations = {
-    claude: [CLAUDE_SKILL, CURSOR_RULE],
-    cursor: [CURSOR_RULE, CLAUDE_SKILL],
+    agents: [AGENTS_SKILL, CLAUDE_SKILL, CURSOR_RULE],
+    claude: [CLAUDE_SKILL, AGENTS_SKILL, CURSOR_RULE],
+    cursor: [CURSOR_RULE, AGENTS_SKILL, CLAUDE_SKILL],
   };
-  for (const [target, [own, absent]] of Object.entries(expectations)) {
+  for (const [target, [own, ...absent]] of Object.entries(expectations)) {
     const repo = path.join(root, target);
     fs.mkdirSync(repo, { recursive: true });
     const result = runInstall(repo, target);
     assert.equal(result.status, 0, `${target}: ${result.output}`);
     assert.equal(fs.existsSync(path.join(repo, own)), true, `${target} must write ${own}`);
-    assert.equal(fs.existsSync(path.join(repo, absent)), false, `${target} must not write ${absent}`);
+    for (const other of absent) {
+      assert.equal(fs.existsSync(path.join(repo, other)), false, `${target} must not write ${other}`);
+    }
   }
 
-  const repo = path.join(root, "removed");
+  const repo = path.join(root, "unknown");
   fs.mkdirSync(repo, { recursive: true });
-  const removed = runInstall(repo, "agents");
-  assert.equal(removed.status, 2, "`agents` was removed, so it must be rejected as a usage error");
-  assert.match(removed.output, /target|claude|cursor/i);
+  const removed = runInstall(repo, "removed-target");
+  assert.equal(removed.status, 2, "an unknown target must be a usage error");
+  assert.match(removed.output, /target|claude|cursor|agents/i);
+});
+
+test("--with-mcp refuses malformed .mcp.json before creating skill files or .gitignore", (t) => {
+  const { repo } = makeRepo(t, "bad-mcp");
+  fs.writeFileSync(path.join(repo, ".mcp.json"), "{ invalid json");
+  const result = spawnSync(
+    process.execPath,
+    [BIN, "skill", "--install", "--target", "agents", "--with-mcp", "--cwd", repo],
+    { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }
+  );
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /\.mcp\.json is not valid JSON/);
+  assert.equal(fs.existsSync(path.join(repo, AGENTS_SKILL)), false);
+  assert.equal(fs.existsSync(path.join(repo, ".gitignore")), false);
 });

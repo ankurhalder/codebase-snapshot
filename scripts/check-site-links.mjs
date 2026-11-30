@@ -119,6 +119,15 @@ function checkSite() {
   const anchors = findAnchorProblems(pages);
   problems.push(...anchors.problems);
 
+  for (const name of ["llms.txt", "llms-full.txt"]) {
+    if (!fs.existsSync(path.join(SITE, name))) problems.push(name + " is missing from the site root");
+  }
+  for (const [name, html] of pages) {
+    for (const match of html.matchAll(/href="((?:\.\/)?llms(?:-full)?\.txt)"/g)) {
+      problems.push(name + " -> " + match[1] + " (relative to the page, not the site root)");
+    }
+  }
+
   // Every sitemap URL must be a page this build actually produced, or the sitemap
   // advertises a 404 to the one crawler we are trying to satisfy.
   //

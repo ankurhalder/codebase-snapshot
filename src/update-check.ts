@@ -391,9 +391,7 @@ export async function resolveLatest(options: UpdateCheckOptions): Promise<string
     if (needsFetch) {
       const fetched = await fetchLatest(latestUrl, REQUEST_TIMEOUT_MS);
       writeCache(options.cacheFile, { checkedAt: now(), latest: fetched });
-      // A forced check that fails still has a cached answer; `snapshot update` would rather print
-      // a version it knows than "could not reach the registry" when the last check succeeded.
-      latest = fetched ?? latest;
+      latest = fetched;
     }
   } catch {
     // A check must never be the reason a command fails.

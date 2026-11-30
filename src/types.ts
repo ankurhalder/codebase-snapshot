@@ -1,5 +1,5 @@
 export type Mode = "generate" | "validate" | "report";
-export type OutputFormat = "text" | "json";
+export type OutputFormat = "text" | "json" | "markdown" | "pr-comment";
 
 /**
  * How files are discovered.
@@ -28,6 +28,59 @@ export type TextEncoding = "utf-8" | "utf-8-lossy" | "utf-16le" | "utf-16be";
  */
 export type InclusionMode = "full" | "preview" | "signatures" | "comments-stripped";
 
+
+export type IndexSourceKind = "snapshot" | "live-overlay" | "live-memory";
+export type FreshnessStatus = "current" | "stale" | "live-computed" | "unknown";
+export type CoverageStatus = "complete" | "partial";
+export type EdgeProvenance =
+  | "ts-semantic"
+  | "ts-reexport"
+  | "import-binding"
+  | "tsconfig-alias"
+  | "workspace-alias"
+  | "relative-import"
+  | "heuristic";
+
+export interface TrustEnvelope {
+  indexSource: IndexSourceKind;
+  freshness: FreshnessStatus;
+  coverage: CoverageStatus;
+  snapshotFingerprint?: string;
+  overlayStats?: {
+    reusedFromManifest: number;
+    reparsedChanged: number;
+    added: number;
+    deleted: number;
+  };
+  sensitiveExcludedCount: number;
+  redactedLines: number;
+  omittedCount: number;
+  unresolvedCount: number;
+  reasons: string[];
+}
+
+export interface ImportBinding {
+  specifier: string;
+  importedNames: string[];
+  typeOnly: boolean;
+}
+
+export interface ReExportBinding {
+  specifier: string;
+  kind: "star" | "namespace" | "named";
+  entries?: Array<{ imported: string; exported: string; typeOnly?: boolean }>;
+  alias?: string;
+  typeOnly: boolean;
+}
+
+export interface DeclarationSpan {
+  name: string;
+  kind: "function" | "class" | "interface" | "type" | "enum" | "variable" | "export";
+  exported: boolean;
+  startLine: number;
+  endLine: number;
+}
+
 export interface SourceSummary {
   directives: string[];
   imports: string[];
@@ -55,6 +108,10 @@ export interface SourceSummary {
    * means both kinds are present.
    */
   exportsKind?: "esm" | "cjs" | "mixed";
+  importBindings?: ImportBinding[];
+  reExportBindings?: ReExportBinding[];
+  declarationSpans?: DeclarationSpan[];
+  declarationSpansOmitted?: true;
 }
 
 export interface JsonSummary {

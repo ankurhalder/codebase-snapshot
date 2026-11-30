@@ -35,8 +35,8 @@ untrusted input can arrive.
   tracked `notes.txt`.
 - **Every snapshot file read is confined.** PROMPT.md, reports, the manifest, WORKSPACE.json and
   signature.json are opened through one reader that refuses a symlink and requires the canonical
-  target inside the snapshot directory. The MCP resources, `snapshot_history`,
-  `snapshot_workspace`, signing verification and `serve` use it; a part lookup also requires its
+  target inside the snapshot directory. The MCP resources, `snapshot_validate`,
+  `snapshot_explain`, signing verification and `serve` use it; a part lookup also requires its
   `parts/` directory and the resolved part to stay inside the snapshot.
 - **The diff report fails closed.** Git is forced to emit unquoted ASCII prefixes, a section that
   cannot be attributed to a path is omitted rather than trusted, redaction runs before truncation
@@ -66,8 +66,7 @@ executable config in it is refused, because a fetched repository is not a truste
 - **Bounded work**: 2 MiB bodies, 60 requests per 10 s per address, one JSON document per response,
   and at most four MCP tool calls in flight across all HTTP sessions. The session and rate maps are
   capped and evicted, so a client cannot grow either without bound.
-- **Untrusted regexes are bounded.** `snapshot_search`, `snapshot_routes` and `snapshot_query`
-  reject nested quantifiers, more than one unbounded repetition, optional-chain blowups and
+- **Untrusted regexes are bounded.** `snapshot_locate` rejects nested quantifiers, more than one unbounded repetition, optional-chain blowups and
   backreferences before compiling; glob and gitignore patterns are bounded by wildcard, brace and
   alternative counts. JavaScript has no regex timeout, so the alternative is a main-thread stall.
 - **Errors are JSON-RPC error objects**, never stack traces.
@@ -131,10 +130,11 @@ addition was reviewed with the same question — what new input arrives, and wha
 - **The audit stopped trusting the manifest** (0.13.6-0.13.10): bodies, counts and pack membership
   are recomputed. An attacker who edits a part and updates its hash, or edits a manifest count,
   now fails the audit; before, both passed. This turns a tampered snapshot into a detected one.
-- **`snapshot_answer`** (0.15.5) reads only `parts/` through the same parser, so redaction and
+- **`snapshot_context`** (0.15.5) reads only `parts/` through the same parser, so redaction and
   exclusions apply exactly as they do to `snapshot_read`; it adds no file-system surface.
-- **`--only`/`--ignore`** (0.14.6) widen nothing: `--ignore` adds excludes, and `--only` can only
-  narrow the allow-list the config already permits. Sensitive files stay excluded by default.
+- **`--only`/`--ignore`** (0.14.6, tightened 0.21.0) never widen the MCP surface: the CLI may
+  replace its own config's allow-list, but an MCP request that tries to replace a declared
+  `include` allow-list is refused. `--ignore` only adds excludes. Sensitive files stay excluded.
 - **The 0.20.5 second audit** closed the bypasses left by 0.20.4: symlink targets now have to be
   included under their own name, uppercase authorization headers are masked, C-quoted diff paths
   and gitignore/exclude targets are handled, resource/manifest/report reads are confined,
@@ -154,7 +154,7 @@ addition was reviewed with the same question — what new input arrives, and wha
   credentials and unterminated PEM bodies have no length/prefix blind spot; alternation and glob
   branch budgets bound the event loop; workspace members inherit every generation flag;
   `validate` agrees with `--skip-artifacts parts`; HTTP batches are charged per message and
-  batched `initialize` mints a session; `snapshot_symbol` is bounded; explicit false overrides
+  batched `initialize` mints a session; `snapshot_locate` is bounded; explicit false overrides
   reach validation; `..notes.ts` is accepted at the segment boundary; `health --all-members`
   confines the index and members; `serve` rejects non-HTTP loopback origins and records nested
   repository roots; and report fences grow with their content.

@@ -267,6 +267,9 @@ export function renderConfig(answers: WizardAnswers): string {
     navigation: ${artifacts.navigation},    // reports/navigation.md
     projectTree: ${artifacts.projectTree},   // reports/project-tree.md
     audit: ${artifacts.audit},         // reports/audit.md
+    diff: ${artifacts.diff},          // reports/diff.md — uncommitted changes
+    log: ${artifacts.log},           // reports/log.md — recent commits
+    tokenTree: ${artifacts.tokenTree},     // reports/tokens.md — per-file token estimates
     monolith: ${artifacts.monolith},     // full-codebase.json + .md (roughly doubles output)
   },
   // Skip the monolith above this size. null = no limit.

@@ -80,3 +80,55 @@ test("an unreadable base is an error, not a full scan", (t) => {
   assert.notEqual(result.code, 0);
   assert.match(result.out, /No manifest at/);
 });
+
+test("validate catches a delta.unchanged file replaced by a directory", (t) => {
+  const root = makeRepo(t);
+  assert.equal(run(["generate"], root).code, 0);
+  fs.appendFileSync(path.join(root, "src", "user.ts"), "export const version = 2;\n");
+  assert.equal(run(["generate", "--out-dir", "delta", "--delta", path.join(root, "snapshot")], root).code, 0);
+  fs.rmSync(path.join(root, "src", "unrelated.ts"));
+  fs.mkdirSync(path.join(root, "src", "unrelated.ts"));
+  const result = run(["validate", "--out-dir", "delta"], root);
+  assert.equal(result.code, 1, result.out);
+  assert.match(result.out, /no longer a regular file/);
+});
+
+test("validate rejects an escaping delta base and a malformed delta array", (t) => {
+  const root = makeRepo(t);
+  assert.equal(run(["generate"], root).code, 0);
+  fs.appendFileSync(path.join(root, "src", "user.ts"), "export const version = 2;\n");
+  assert.equal(run(["generate", "--out-dir", "delta", "--delta", path.join(root, "snapshot")], root).code, 0);
+  const manifestPath = path.join(root, "delta", "manifest.json");
+  const original = fs.readFileSync(manifestPath, "utf8");
+
+  const escaping = JSON.parse(original);
+  escaping.delta.base.path = "../outside/manifest.json";
+  fs.writeFileSync(manifestPath, JSON.stringify(escaping));
+  const escaped = run(["validate", "--out-dir", "delta"], root);
+  assert.equal(escaped.code, 1, escaped.out);
+  assert.match(escaped.out, /delta\.base\.path/);
+
+  const malformed = JSON.parse(original);
+  malformed.delta.unchanged = "not-an-array";
+  fs.writeFileSync(manifestPath, JSON.stringify(malformed));
+  const bad = run(["validate", "--out-dir", "delta"], root);
+  assert.equal(bad.code, 1, bad.out);
+  assert.match(bad.out, /delta\.unchanged.*array/);
+});
+
+test("validate names --delta and catches an edit to delta.unchanged", (t) => {
+  const root = makeRepo(t);
+  assert.equal(run(["generate"], root).code, 0);
+  fs.appendFileSync(path.join(root, "src", "user.ts"), "export const version = 2;\n");
+  assert.equal(run(["generate", "--out-dir", "delta", "--delta", path.join(root, "snapshot")], root).code, 0);
+
+  const clean = run(["validate", "--out-dir", "delta"], root);
+  assert.equal(clean.code, 0, clean.out);
+  assert.match(clean.out, /selection \(--delta\)/);
+  assert.doesNotMatch(clean.out, /--budget-tokens/);
+
+  fs.appendFileSync(path.join(root, "src", "unrelated.ts"), "export const edited = true;\n");
+  const dirty = run(["validate", "--out-dir", "delta"], root);
+  assert.equal(dirty.code, 1, dirty.out);
+  assert.match(dirty.out, /src\/unrelated\.ts/);
+});

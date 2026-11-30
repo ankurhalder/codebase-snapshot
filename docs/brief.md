@@ -1,109 +1,108 @@
-# The brief: the half only you can write
+# Briefs
 
-`PROMPT.md` is generated, and part of it cannot be. The manifest can prove which files are here,
-which were skipped and why, what the system map is and what the standard requires. It cannot know
-what the software is *for*, what has already gone wrong, or which failures this team would
-recognise. That is judgement, so it is supplied as a file and merged into the brief.
+`codebase-snapshot brief` packs one reviewer-ready Markdown document: a question or a change, the
+impact it reaches, the candidate tests, and bounded redacted source windows. It is the formatting
+layer over `impact` and `context`; it does not invent a second graph.
+
+## Run it
 
 ```bash
-# init writes BRIEF.md next to the config, with the five headings and guidance in comments
-npx codebase-snapshot init --yes
-
-# then enable it with one edit, or name your own file on the command line
-npx codebase-snapshot generate --brief docs/brief.md
+codebase-snapshot brief "how does authentication work?"
+codebase-snapshot brief --diff origin/main
+codebase-snapshot brief --paths src/router.ts --out notes/review.md
+codebase-snapshot brief --diff HEAD --copy
+codebase-snapshot brief --diff HEAD --format json
 ```
 
-```js
-// snapshot.config.mjs
-export default {
-  brief: "BRIEF.md",        // relative to the project root; a missing file is an error
-  promptTask: "audit",      // audit | review | explain
-};
+With neither a question nor `--diff`/`--paths`, the change is the working tree against `HEAD`.
+The brief uses the live index by default and writes nothing into the repository; `--no-live`
+requires the persisted snapshot.
+
+## What it contains
+
+1. A trust stamp: index source, freshness, coverage, redaction count, omitted count, and any named
+   partial reason.
+2. The question or impact summary.
+3. For a change: changed files, symbol-pruned affected files, routes, candidate tests and warnings.
+4. For a diff: the diff hunks, passed through the same span-masking redaction as every other artifact.
+   No raw credential excerpt is copied into the brief.
+5. Bounded source windows for the files that matter, until `--max-tokens` is reached.
+6. A named list of files that did not fit or are unavailable. Nothing is dropped silently.
+
+`--format pr-comment` renders the affected-file list and details as a collapsible GitHub comment.
+`--out` writes inside the repository only; a path that escapes through `..` or a link is refused.
+`--copy` uses the platform clipboard command (`clip`, `pbcopy`, `wl-copy` or `xclip`) with
+`shell: false`.
+
+## Options
+
+| Option | Meaning |
+| :-- | :-- |
+| `--diff <ref>` | Compare the working tree with a git ref. |
+| `--paths <a,b>` | Treat repository-relative paths as the change. |
+| `--max-tokens <n>` | Token budget for the assembled brief (default 12000, minimum 500). |
+| `--lines-per-file <n>` | Line window per file (default 80). |
+| `--include-tests` | Include candidate tests, not only production impact. |
+| `--copy` | Copy the finished brief to the clipboard. |
+| `--out <path>` | Write the brief to a repository-relative path. |
+| `--format json` | Return `{ markdown, usedTokens, files, omitted, trust }` and keep stdout parseable. |
+| `--format pr-comment` | Render collapsible PR-comment sections. |
+| `--no-cache` | Bypass the OS live-index summary cache. |
+| `--no-live` | Require the generated snapshot. |
+
+## When a brief is the right tool
+
+- **A pull request needs one review artefact.** The brief puts the change, its affected files, the
+  candidate tests and bounded source windows in one Markdown document a reviewer can paste into a
+  comment or a model.
+- **The reviewer is not the author.** A trust stamp and an explicit omission list let someone who
+  did not write the code judge whether the context is complete.
+- **You need a redacted diff.** The diff is masked with the same span rules as every other artifact;
+  a credential in the hunk does not reach the brief.
+
+Use a snapshot instead when the task is "explain this repository"; use impact when the task is
+"tell me what this change reaches" and you do not need prose.
+
+## What a review looks like
+
+    codebase-snapshot brief --diff origin/main --format pr-comment
+
+```text
+# Change brief
+
+Trust: source=live-overlay · freshness=live-computed · coverage=complete · redacted=0 · omitted=0
+
+**Changed:** 3 · **Affected:** 7 · **Tests:** 2
+
+<details><summary>Affected files</summary>
+...
+</details>
+
+### `src/auth/session.ts` — changed
+...
 ```
 
-## The five headings
+The exact headings depend on the format. In every format the same three facts are present: what
+changed, what the tool believes it reaches, and what it could not include.
 
-| Heading | What happens |
-| :--- | :--- |
-| `## Stakes` | rendered as its own section, right after the job |
-| `## The system` | replaces the generated narrative; the measured facts still follow under "What the index records" |
-| `## What came before` | rendered above the generated commit ledger |
-| `## The bar` | replaces the standard |
-| `## Calibration` | replaces the example failures |
+## What it does not do
 
-Any other `##` heading is kept, verbatim, under **Owner notes**. Nothing is dropped because the
-merge did not recognise it — a brief is your text, and silently discarding a section is the one
-thing this tool does not do.
+- It does not run the tests it names; it selects candidates.
+- It does not prove runtime reachability; the impact report is a static, conservative analysis.
+- It does not silently fill a budget with unrelated files. A file that does not fit is named in the
+  omission list.
+- It does not edit the repository unless --out names a path; that write is confined to the repository.
 
-Every owner section is marked in `PROMPT.md` as written by the project owner, so a reader can tell
-an assertion from a measurement.
+## Why it exists
 
-## A worked example
+A review starts with a diff, but the diff is not the change: the call sites, the route and the test
+that will fail are elsewhere. The brief puts those on one page, marks what is evidence and what is a
+candidate, and stamps the trust envelope so a reader can tell a complete answer from a partial one.
 
-```markdown
-<!-- BRIEF.md: fill in what you know; an empty section is simply not rendered -->
+→ [Impact reports](impact.md) · [CLI reference](cli.md) · [MCP tools](tools.md)
 
-## Stakes
+## Related
 
-Runs live production for one owner. A wrong cleanup deletes their data, and the backup is taken by
-the same process it is protecting.
-
-## What came before
-
-Four rounds, 23 defects. The recurring shapes: a guard at the route but not the timer, and an `ok`
-flag that means only that the call returned.
-
-## Calibration
-
-- a grant signed for one recipe executing another recipe's deletions
-- a recipe that never worked, because its test supplied a number where the daemon sends a string
-```
-
-## What is refused, and why
-
-Three things are errors rather than overrides, because each would make the document lie:
-
-- **a measured heading.** `Coverage`, `This snapshot`, `Attaching this`, `The job`, `What you have`
-  and the rest are rendered from the manifest. Redefining one would let prose overwrite a
-  measurement.
-- **a file that cannot be read.** A snapshot must not quietly ship without the half you wrote.
-- **an edited brief after generating.** Its digest is recorded, so `validate` reports
-  `brief: docs/brief.md changed since this snapshot was generated`.
-
-A brief must also stay inside the repository and must not be a credential-bearing file; a path
-that escapes the repository is refused, because an untrusted `snapshot.config.json` must not turn
-the brief into a host-file read. Its prose is redacted with the full content scanner, so a PEM
-private key pasted into the text is masked as a block.
-
-Two smaller ones: a heading defined twice is ambiguous and refused, and a file over 64 KiB is
-refused with its size — past that it is a second codebase rather than instruction.
-
-## How the file is parsed
-
-| Input | Result |
-| :--- | :--- |
-| `## stakes`, `## STAKES` | the stakes section; headings match case-insensitively |
-| `## Stakes:` | the stakes section; a trailing colon is a typo, not a different heading |
-| `<!-- ... -->` | removed before parsing — the `init` scaffold is all comments and renders nothing |
-| a section with no text | not rendered at all |
-| a fenced block containing `## Coverage` | content, not a heading |
-| CRLF, or a UTF-8 byte-order mark | read like the plain case |
-| a control character | escaped, as everywhere else this tool reproduces text |
-
-## The job changes, the standard does not
-
-`promptTask` changes only the opening section:
-
-- `audit` (the default) — find what is still wrong or will break;
-- `review` — say what a change breaks, and what it claims but does not do;
-- `explain` — explain how a subsystem works, and cite the lines.
-
-The standard, the coverage duty and the answer shape are the same in all three. An unknown value
-is a usage error, never a silent fall back to the default.
-
-## Relationship to the rest of the snapshot
-
-`brief` is instruction, not payload: changing it does not change the files that are copied, but it
-does change the config digest, so a stale brief is flagged exactly like a stale snapshot. The
-writer’s prose is masked like every other reproduced string, and the brief file itself is an
-ordinary file in the repository — it may be snapshotted, or excluded with `excludePatterns`.
+- [Impact reports](impact.md) — the analysis a brief is built from.
+- [MCP server for a codebase](mcp-server-for-codebase.md) — the same tools over MCP.
+- [LLM codebase context](llm-codebase-context.md) — the broader guide.

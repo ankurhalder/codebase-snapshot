@@ -1,9 +1,22 @@
 import { spawnSync } from "node:child_process";
 import * as fs from "node:fs";
 import * as path from "node:path";
+import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { compareManifests, loadManifest, renderDiffText } from "./diff.js";
-import { computeImpact, renderImpactText, resolveImpactChanges } from "./impact.js";
+import { filterAndRedactDiff } from "./generator/diff.js";
+import {
+  computeImpact,
+  renderImpactText,
+  resolveImpactChanges,
+} from "./impact.js";
+import type { ImpactReport } from "./impact.js";
+import { buildLiveIndex } from "./live-index.js";
+import { buildBrief, briefFromPaths } from "./brief.js";
+import { planTestRun, runTestPlan } from "./runner.js";
+import { resolveDiffBase } from "./scanner/changed.js";
+import { DEFAULT_MAX_PROGRAM_FILES, findMultipleSymbolReferences } from "./ast/ts-program.js";
+import type { SymbolQueryTarget, SymbolReference } from "./ast/ts-program.js";
 import { explainPath, renderExplainText } from "./explain.js";
 import {
   ARTIFACT_NAMES,
@@ -14,6 +27,8 @@ import {
 } from "./config.js";
 import { runInit } from "./wizard/init.js";
 import { readConfinedText } from "./security/confine.js";
+import { findSection, parsePartSections } from "./mcp/part.js";
+import { defaultIgnoreReason, findSecretInPath, isSensitivePath, matchesExclude } from "./scanner/files.js";
 import {
   firstRunMessage,
   hasPriorSnapshot,
@@ -74,7 +89,7 @@ import type {
   ResolvedSnapshotConfig,
 } from "./types.js";
 import { auditSnapshot, type HealthReport } from "./auditor/health.js";
-import { escapeControls, formatNumber } from "./terminal.js";
+import { escapeControls, formatNumber, inlineCode } from "./terminal.js";
 
 const VERSION = GENERATOR_VERSION;
 
@@ -87,6 +102,7 @@ type Command =
   | "health"
   | "report"
   | "impact"
+  | "brief"
   | "init"
   | "setup"
   | "explain"
@@ -104,6 +120,7 @@ const COMMAND_ALIASES = new Map<string, Command>([
   ["health", "health"],
   ["report", "report"],
   ["impact", "impact"],
+  ["brief", "brief"],
   ["init", "init"],
   ["setup", "setup"],
   ["explain", "explain"],
@@ -122,6 +139,7 @@ const COMMAND_ARITY: Record<Command, number> = {
   health: 0,
   report: 0,
   impact: 0,
+  brief: 1,
   init: 0,
   setup: 0,
   explain: 1,
@@ -170,6 +188,19 @@ export const CLI_OPTIONS = {
   paths: { type: "string" },
   depth: { type: "string" },
   "max-results": { type: "string" },
+  "no-cache": { type: "boolean" },
+  "no-live": { type: "boolean" },
+  "tests-paths": { type: "boolean" },
+  run: { type: "boolean" },
+  precise: { type: "boolean" },
+  "include-imports": { type: "boolean" },
+  "include-cycles": { type: "boolean" },
+  copy: { type: "boolean" },
+  out: { type: "string" },
+  "max-tokens": { type: "string" },
+  "lines-per-file": { type: "string" },
+  "include-tests": { type: "boolean" },
+  "with-mcp": { type: "boolean" },
   "with-dependents": { type: "boolean" },
   staged: { type: "boolean" },
   skeleton: { type: "boolean" },
@@ -230,7 +261,8 @@ Commands:
   health               Audit a snapshot for leaks, lies and wasted tokens (--strict, --format json)
   init                 Generate a starter snapshot.config file
   report               Print codebase health, layer metrics, and secret audit
-  impact               Report changed files, transitive importers, and candidate tests
+  impact               Report changed files, transitive importers, routes and candidate tests
+  brief                One redacted review pack: impact, diff hunks and bounded source windows
   explain <path>       Show how one path would be treated: layer, kind, part, skips
   diff <a> <b>         Compare two snapshots (directories or manifest.json files)
   describe             Print the machine-readable contract (--format json for agents)
@@ -276,7 +308,8 @@ Options:
                                 (readme, prompt, manifest, parts, navigation,
                                  projectTree, audit, diff, log, tokenTree, monolith)
   --only-artifacts <names>      Write *only* these artifacts
-  --format <text|json>          CLI output format (default: text)
+  --format <text|json|markdown|pr-comment>
+                                CLI output format; markdown/pr-comment apply to impact and brief
   --dry-run                     Compute the snapshot without writing anything
   --watch                       Re-generate whenever the repository changes
   --no-config                   Ignore snapshot.config.* and use the built-in defaults
@@ -316,15 +349,28 @@ Options:
   --all-members                 Audit every snapshot a --workspace run wrote
   --deep                        Replay every full body against the source on disk
 
-  impact only:
+  impact and brief:
   --diff <ref>                  Compare the working tree against this git ref
   --paths <a,b>                 Treat these repository-relative paths as the change
   --depth <n>                   Reverse-import hops to follow (default: 3, max: 8)
   --max-results <n>             Cap affected files (default: 200, max: 1000)
+  --tests-paths                 Print candidate test paths, one per line
+  --run                         Run the detected test runner (text format only)
+  --precise                     Add bounded compiler-resolved symbol references
+  --include-imports             Include outgoing imports of changed files
+  --include-cycles              Include import cycles in the impacted subgraph
+  --no-live                     Require the persisted snapshot instead of the live index
+  --no-cache                    Bypass the OS live-index summary cache
+  --max-tokens <n>              Brief token budget (default: 12000, minimum: 500)
+  --lines-per-file <n>          Brief lines per file (default: 80)
+  --include-tests               Include candidate tests in the brief
+  --copy                        Copy the brief to the clipboard
+  --out <path>                  Write the brief inside the repository
 
   skill only:
   --install                     Write the skill into the repository instead of printing
-  --target <name>               claude | cursor | all (default: all)
+  --target <name>               agents | claude | cursor | all (default: all)
+  --with-mcp                    Also merge a server entry into .mcp.json
 
   --no-update-check             Skip the check for a newer published version
 
@@ -359,6 +405,21 @@ interface ParsedInvocation {
   include?: string;
   exclude?: string;
   yes: boolean;
+  noCache: boolean;
+  noLive: boolean;
+  testsPaths: boolean;
+  runTests: boolean;
+  precise: boolean;
+  includeImports: boolean;
+  includeCycles: boolean;
+  copy: boolean;
+  out?: string;
+  maxTokens?: number;
+  linesPerFile?: number;
+  includeTestsOnly: boolean;
+  withMcp: boolean;
+  markdown: boolean;
+  prComment: boolean;
   force: boolean;
   /** `generate` only: set the project up without prompting, then generate. */
   autopilot: boolean;
@@ -724,7 +785,10 @@ export function parseCliArgs(argv: string[]): ParsedInvocation {
     args = positionals.slice(1);
   }
   const expectedArgs = COMMAND_ARITY[command];
-  if (args.length !== expectedArgs) {
+  if (command === "brief" && args.length > 1) {
+    throw new UsageError("brief takes at most one question. Put a path or reference in --diff or --paths.");
+  }
+  if (args.length !== expectedArgs && !(command === "brief" && args.length === 0)) {
     if (command === "explain") {
       throw new UsageError("explain expects exactly one path.");
     }
@@ -739,8 +803,16 @@ export function parseCliArgs(argv: string[]): ParsedInvocation {
   }
 
   const rawFormat = values.format === undefined ? "text" : String(values.format);
-  if (rawFormat !== "text" && rawFormat !== "json") {
-    throw new UsageError(`--format must be "text" or "json", received "${rawFormat}".`);
+  const allowedFormats = ["text", "json"];
+  if (command === "impact" || command === "brief") {
+    allowedFormats.push("markdown", "pr-comment");
+  }
+  if (!allowedFormats.includes(rawFormat)) {
+    throw new UsageError(
+      command === "impact" || command === "brief"
+        ? `--format must be "text", "json", "markdown" or "pr-comment", received "${rawFormat}".`
+        : `--format must be "text" or "json", received "${rawFormat}".`
+    );
   }
 
   const rawDiff = values.diff === undefined ? undefined : String(values.diff).trim();
@@ -773,12 +845,9 @@ export function parseCliArgs(argv: string[]): ParsedInvocation {
       );
     }
   }
-  if (command === "impact") {
+  if (command === "impact" || command === "brief") {
     if (rawDiff !== undefined && paths !== undefined) {
       throw new UsageError("impact accepts either --diff <ref> or --paths <a,b>, not both.");
-    }
-    if (rawDiff === undefined && paths === undefined) {
-      throw new UsageError("impact needs --diff <ref> or --paths <a,b>.");
     }
   }
   const depth = parseCountOption(values.depth as string | undefined, "depth", 1);
@@ -873,6 +942,23 @@ export function parseCliArgs(argv: string[]): ParsedInvocation {
     if (!getPreset(requested)) throw new UsageError(unknownPresetMessage(requested));
   }
 
+  if (command === "skill" && values["with-mcp"] === true && values.install !== true) {
+    throw new UsageError("--with-mcp only applies to `skill --install`.");
+  }
+
+  if (
+    command === "brief" &&
+    args.length > 0 &&
+    (values.diff !== undefined ||
+      values.paths !== undefined ||
+      values.depth !== undefined ||
+      values["max-results"] !== undefined)
+  ) {
+    throw new UsageError(
+      "brief takes either a question or change options (--diff, --paths, --depth, --max-results), not both."
+    );
+  }
+
   if (command === "skill" && values.target !== undefined && !isSkillTarget(String(values.target))) {
     throw new UsageError(
       `--target must be one of: ${SKILL_TARGETS.join(", ")} (received "${String(values.target)}").`
@@ -913,6 +999,21 @@ export function parseCliArgs(argv: string[]): ParsedInvocation {
     include: values.include === undefined ? undefined : String(values.include),
     exclude: values.exclude === undefined ? undefined : String(values.exclude),
     yes: values.yes === true,
+    noCache: values["no-cache"] === true,
+    noLive: values["no-live"] === true,
+    testsPaths: values["tests-paths"] === true,
+    runTests: values.run === true,
+    precise: values.precise === true,
+    includeImports: values["include-imports"] === true,
+    includeCycles: values["include-cycles"] === true,
+    copy: values.copy === true,
+    out: values.out === undefined ? undefined : String(values.out),
+    maxTokens: parseCountOption(values["max-tokens"] as string | undefined, "max-tokens", 500),
+    linesPerFile: parseCountOption(values["lines-per-file"] as string | undefined, "lines-per-file", 10),
+    includeTestsOnly: values["include-tests"] === true,
+    withMcp: values["with-mcp"] === true,
+    markdown: rawFormat === "markdown" || rawFormat === "pr-comment",
+    prComment: rawFormat === "pr-comment",
     force: values.force === true,
     autopilot: values.autopilot === true,
     install: values.install === true,
@@ -1073,6 +1174,151 @@ function fail(format: OutputFormat, message: string, exitCode = 1): number {
     process.stdout.write(`${JSON.stringify({ error: { message, exitCode } }, null, 2)}\n`);
   }
   return exitCode;
+}
+
+
+function markdownValue(value: string): string {
+  return inlineCode(findSecretInPath(value)?.masked ?? value);
+}
+
+function renderImpactMarkdown(report: ImpactReport): string {
+  const lines: string[] = [];
+  lines.push("# Impact report");
+  lines.push("");
+  lines.push(
+    "Trust: source=" + report.trust.indexSource + " · freshness=" + report.trust.freshness +
+      " · coverage=" + report.trust.coverage + " · redacted=" + report.trust.redactedLines
+  );
+  lines.push("");
+  lines.push("**Changed:** " + report.changed.length + " · **Affected:** " + report.affected.length + " · **Tests:** " + report.tests.length);
+  lines.push("");
+  lines.push("## Changed");
+  lines.push(report.changed.length === 0 ? "_None._" : report.changed.map((entry) => "- " + markdownValue(entry.path) + (entry.deleted ? " (deleted)" : "")).join("\n"));
+  lines.push("");
+  lines.push("## Affected");
+  lines.push(report.affected.length === 0 ? "_None._" : report.affected.map((entry) => "- " + markdownValue(entry.path) + " — " + entry.distance + " hop via " + markdownValue(entry.via) + " (" + markdownValue(entry.specifier) + ")").join("\n"));
+  lines.push("");
+  if (report.routesAffected !== undefined && report.routesAffected.length > 0) {
+    lines.push("## Routes affected");
+    lines.push(report.routesAffected.map((route) => "- " + markdownValue(route.path) + " (" + route.methods.map(markdownValue).join(", ") + ")").join("\n"));
+    lines.push("");
+  }
+  lines.push("## Candidate tests");
+  lines.push(report.tests.length === 0 ? "_None._" : report.tests.map((test) => "- " + markdownValue(test.path) + " — covers " + test.covers.map(markdownValue).join(", ")).join("\n"));
+  if (report.unresolved.length > 0) {
+    lines.push("");
+    lines.push("## Unresolved internal imports");
+    lines.push(report.unresolved.map((entry) => "- " + markdownValue(entry.path) + ": " + markdownValue(entry.specifier)).join("\n"));
+  }
+  if (report.cycles !== undefined && report.cycles.length > 0) {
+    lines.push("");
+    lines.push("## Import cycles");
+    lines.push(report.cycles.map((cycle) => "- " + cycle.map(markdownValue).join(" -> ")).join("\n"));
+  }
+  if (report.imports !== undefined) {
+    const entries = Object.entries(report.imports).filter(([, targets]) => targets.length > 0);
+    if (entries.length > 0) {
+      lines.push("");
+      lines.push("## Outgoing imports");
+      lines.push(entries.map(([source, targets]) => "- " + markdownValue(source) + " -> " + targets.map(markdownValue).join(", ")).join("\n"));
+    }
+  }
+  if (report.precise !== undefined) {
+    lines.push("");
+    lines.push("## Precise symbol references (" + report.precise.coverage + ")");
+    lines.push(
+      report.precise.references.length === 0
+        ? "_None._"
+        : report.precise.references
+            .slice(0, 25)
+            .map((reference) => "- " + markdownValue(reference.path + ":" + reference.line) + " (" + markdownValue(reference.name) + ")")
+            .join("\n")
+    );
+    if (report.precise.reasons.length > 0) {
+      lines.push(...report.precise.reasons.slice(0, 3).map((reason) => "- Note: " + escapeControls(reason)));
+    }
+  }
+  if (report.warnings.length > 0) {
+    lines.push("");
+    lines.push("## Warnings");
+    lines.push(report.warnings.map((warning) => "- " + escapeControls(warning)).join("\n"));
+  }
+  lines.push("");
+  return lines.join("\n");
+}
+
+function realPathInside(realRoot: string, candidate: string): boolean {
+  const fold = (value: string): string =>
+    process.platform === "win32" || process.platform === "darwin" ? value.toLowerCase() : value;
+  const relative = path.relative(fold(realRoot), fold(candidate));
+  return (
+    relative.length === 0 ||
+    (relative !== ".." && !relative.startsWith(".." + path.sep) && !path.isAbsolute(relative))
+  );
+}
+
+function writeInside(root: string, relative: string, content: string): string {
+  const target = path.resolve(root, relative);
+  const rel = path.relative(path.resolve(root), target);
+  if (rel.length === 0 || rel === ".." || rel.startsWith(".." + path.sep) || path.isAbsolute(rel)) {
+    throw new Error("--out must resolve inside the repository.");
+  }
+  const parent = path.dirname(target);
+  const realRoot = fs.realpathSync(root);
+  // Resolve the deepest ancestor that already exists *before* creating anything. `realpath` on
+  // the new parent cannot run until it exists, and calling `mkdir -p` first would create
+  // directories outside the repository through a symlinked ancestor before the check refused
+  // the write. An existing ancestor is proof of where the missing tail will land.
+  let existingAncestor = parent;
+  while (!fs.existsSync(existingAncestor)) {
+    const next = path.dirname(existingAncestor);
+    if (next === existingAncestor) break;
+    existingAncestor = next;
+  }
+  if (!realPathInside(realRoot, fs.realpathSync(existingAncestor))) {
+    throw new Error("--out resolves outside the repository through a link.");
+  }
+  fs.mkdirSync(parent, { recursive: true });
+  // Re-resolve after creation as well: a link swapped in between the two calls is still refused,
+  // and the write below uses the path only after this second check.
+  if (!realPathInside(realRoot, fs.realpathSync(parent))) {
+    throw new Error("--out resolves outside the repository through a link.");
+  }
+  try {
+    const existing = fs.lstatSync(target);
+    if (existing.isSymbolicLink() || !existing.isFile() || existing.nlink > 1) {
+      throw new Error("--out must be a regular file that is not a symbolic or hard link.");
+    }
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+  }
+  const temporary = path.join(parent, "." + path.basename(target) + ".tmp-" + process.pid + "-" + Math.random().toString(16).slice(2));
+  fs.writeFileSync(temporary, content, { encoding: "utf8", flag: "wx", mode: 0o600 });
+  try {
+    fs.renameSync(temporary, target);
+  } catch (error) {
+    try { fs.unlinkSync(temporary); } catch (cleanupError) {
+      warn("Could not remove temporary file " + temporary + ": " + (cleanupError as Error).message);
+    }
+    throw error;
+  }
+  return target;
+}
+
+function copyToClipboard(text: string): void {
+  const commands: Array<[string, string[]]> =
+    process.platform === "win32"
+      ? [["clip", []]]
+      : process.platform === "darwin"
+        ? [["pbcopy", []]]
+        : [["wl-copy", []], ["xclip", ["-selection", "clipboard"]]];
+  let last: string | null = null;
+  for (const [command, args] of commands) {
+    const result = spawnSync(command, args, { input: text, stdio: ["pipe", "ignore", "pipe"], shell: false });
+    if (result.error === undefined && result.status === 0) return;
+    last = result.error === undefined ? command + " exited " + result.status : result.error.message;
+  }
+  throw new Error("Could not copy the brief to the clipboard: " + (last ?? "no clipboard command available"));
 }
 
 function splitList(value: string | undefined): string[] | undefined {
@@ -1774,7 +2020,9 @@ function runSkillCommand(invocation: ParsedInvocation): number {
   }
 
   try {
-    const result = installSkill(invocation.cwd, invocation.target as SkillTarget | undefined);
+    const result = installSkill(invocation.cwd, invocation.target as SkillTarget | undefined, {
+      withMcp: invocation.withMcp,
+    });
     if (invocation.format === "json") {
       process.stdout.write(`${JSON.stringify(result, null, 2)}\n`);
       return 0;
@@ -1789,9 +2037,13 @@ function runSkillCommand(invocation: ParsedInvocation): number {
       info(`   Added to .gitignore: ${result.gitignored.join(", ")}`);
       info("   These files are this tool's own documentation, so they stay out of git.");
     }
+    if (result.mcp !== undefined) {
+      const shown = path.relative(invocation.cwd, result.mcp.path) || result.mcp.path;
+      info(`   - ${result.mcp.action.padEnd(9)} ${shown} (codebase-snapshot MCP entry)`);
+    }
     for (const note of result.notes) info(`   ⚠ ${note}`);
     info("");
-    info("   Agents that read .claude/skills or .cursor/rules will pick this up automatically.");
+    info("   Agents that read .agents/skills, .claude/skills or .cursor/rules will pick this up automatically.");
     return 0;
   } catch (err) {
     return fail(invocation.format, `Could not install the skill: ${(err as Error).message}`);
@@ -2447,19 +2699,25 @@ async function runCommand(argv: string[]): Promise<number> {
   }
 
   if (invocation.command === "impact") {
-    const snapshotDir = path.resolve(resolved.cwd, resolved.outDir);
-    const manifestPath = path.join(snapshotDir, "manifest.json");
-    if (!fs.existsSync(manifestPath)) {
-      return fail(
-        invocation.format,
-        `Manifest not found at ${manifestPath}. Run generate first, then impact.`
-      );
-    }
     try {
-      const manifest = loadManifest(manifestPath);
+      const manifestPath = path.resolve(resolved.cwd, resolved.outDir, "manifest.json");
+      let manifest;
+      let live: Awaited<ReturnType<typeof buildLiveIndex>> | null = null;
+      if (invocation.noLive) {
+        if (!fs.existsSync(manifestPath)) {
+          return fail(invocation.format, "Manifest not found at " + manifestPath + ". Run generate first, or omit --no-live.");
+        }
+        manifest = loadManifest(manifestPath);
+      } else {
+        live = await buildLiveIndex(resolved, { useDiskCache: !invocation.noCache });
+        manifest = live.manifest;
+      }
       const changes = resolveImpactChanges(resolved.cwd, {
-        ...(invocation.diff === undefined ? {} : { diff: invocation.diff }),
-        ...(invocation.paths === undefined ? {} : { paths: invocation.paths }),
+        ...(invocation.diff !== undefined
+          ? { diff: invocation.diff }
+          : invocation.paths !== undefined
+            ? { paths: invocation.paths }
+            : { diff: "HEAD" }),
       });
       const report = computeImpact({
         manifest,
@@ -2468,8 +2726,240 @@ async function runCommand(argv: string[]): Promise<number> {
         manifestPath,
         ...(invocation.depth === undefined ? {} : { depth: invocation.depth }),
         ...(invocation.maxResults === undefined ? {} : { maxResults: invocation.maxResults }),
+        ...(live === null ? {} : { trust: live.trust }),
+        includeImports: invocation.includeImports,
+        includeCycles: invocation.includeCycles,
       });
+      if (invocation.precise) {
+        const targets: SymbolQueryTarget[] = [];
+        const seenTargets = new Set<string>();
+        for (const entry of report.changed) {
+          const file = manifest.files.find((candidate) => candidate.relativePath === entry.path);
+          const summary = file?.summary;
+          const exportsList =
+            summary && "exports" in summary && Array.isArray(summary.exports) ? summary.exports : [];
+          for (const symbol of exportsList) {
+            const name = String(symbol);
+            const dedupeKey = entry.path + "\0" + name;
+            if (seenTargets.has(dedupeKey)) continue;
+            seenTargets.add(dedupeKey);
+            targets.push({ symbolName: name, targetPath: entry.path });
+          }
+        }
+        const tsEntries = live === null
+          ? []
+          : manifest.files.filter((entry) => /\.(?:[cm]?[jt]sx?)$/i.test(entry.relativePath));
+        if (live === null || tsEntries.length === 0) {
+          report.trust.coverage = "partial";
+          report.trust.reasons = [...report.trust.reasons, "--precise needs the live index; pass without --no-live."];
+        } else if (tsEntries.length > DEFAULT_MAX_PROGRAM_FILES) {
+          const reason =
+            "TypeScript compiler pass skipped: " +
+            tsEntries.length +
+            " TS/JS files exceed the " +
+            DEFAULT_MAX_PROGRAM_FILES +
+            "-file cap; fell back to import-binding results";
+          report.trust.coverage = "partial";
+          report.trust.reasons = [...new Set([...report.trust.reasons, reason])];
+          report.precise = { references: [], coverage: "partial", reasons: [reason] };
+        } else if (targets.length === 0) {
+          report.precise = { references: [], coverage: report.trust.coverage, reasons: [] };
+        } else {
+          const files = tsEntries
+            .map((entry) => {
+              const body = live?.readRedactedFile(entry.relativePath);
+              return body === null || body === undefined ? null : { relativePath: entry.relativePath, content: body.text };
+            })
+            .filter((entry): entry is { relativePath: string; content: string } => entry !== null);
+          const found = findMultipleSymbolReferences({
+            root: resolved.cwd,
+            files,
+            targets,
+          });
+          const references: SymbolReference[] = [];
+          for (const item of found.results) references.push(...item.references);
+          if (found.coverage === "partial") {
+            report.trust.coverage = "partial";
+            report.trust.reasons = [...new Set([...report.trust.reasons, ...found.reasons])];
+          }
+          report.precise = {
+            references,
+            coverage: report.trust.coverage,
+            reasons: found.reasons,
+          };
+        }
+      }
+      if (invocation.testsPaths) {
+        if (invocation.runTests && invocation.format !== "text") {
+          return fail(invocation.format, "--run streams test output; use --format text.");
+        }
+        if (!invocation.runTests) {
+          // `--tests-paths` is a list for a CI shell step, but `--format json` promises a JSON
+          // document on stdout. Newline-delimited paths made that promise false.
+          if (invocation.format === "json") {
+            process.stdout.write(JSON.stringify(report.tests.map((entry) => entry.path), null, 2) + "\n");
+          } else {
+            for (const entry of report.tests) process.stdout.write(entry.path + "\n");
+          }
+          return 0;
+        }
+      }
+      if (invocation.runTests) {
+        if (invocation.format !== "text") {
+          return fail(invocation.format, "--run streams test output; use --format text.");
+        }
+        const plan = planTestRun(resolved.cwd, {
+          changedPaths: report.changed.map((entry) => entry.path),
+          testPaths: report.tests.map((entry) => entry.path),
+        });
+        info(renderImpactText(report));
+        if (plan.warning !== undefined) warn("Warning: " + plan.warning);
+        if (plan.kind === "none") {
+          info("No candidate tests were found; nothing was run.");
+          return 0;
+        }
+        info("Running " + plan.kind + ": " + plan.command + " " + plan.args.join(" "));
+        const result = runTestPlan(resolved.cwd, plan);
+        if (result.timedOut) {
+          warn("The test run exceeded its five-minute timeout and was terminated.");
+          return 1;
+        }
+        return result.exitCode ?? 1;
+      }
+      if (invocation.format === "markdown" || invocation.format === "pr-comment") {
+        process.stdout.write(renderImpactMarkdown(report) + "\n");
+        return 0;
+      }
       emit(invocation.format, report, () => info(renderImpactText(report)));
+      return 0;
+    } catch (err) {
+      return fail(invocation.format, (err as Error).message);
+    }
+  }
+
+  if (invocation.command === "brief") {
+    try {
+      const manifestPath = path.resolve(resolved.cwd, resolved.outDir, "manifest.json");
+      let manifest;
+      let live: Awaited<ReturnType<typeof buildLiveIndex>> | null = null;
+      if (invocation.noLive) {
+        if (!fs.existsSync(manifestPath)) {
+          return fail(invocation.format, "Manifest not found at " + manifestPath + ". Run generate first, or omit --no-live.");
+        }
+        manifest = loadManifest(manifestPath);
+      } else {
+        live = await buildLiveIndex(resolved, { useDiskCache: !invocation.noCache });
+        manifest = live.manifest;
+      }
+      const question = invocation.args[0];
+      let changes;
+      if (question === undefined) {
+        changes = briefFromPaths(resolved.cwd, {
+          ...(invocation.diff !== undefined
+            ? { diff: invocation.diff }
+            : invocation.paths !== undefined
+              ? { paths: invocation.paths }
+              : { diff: "HEAD" }),
+        });
+      }
+      let diffText: string | undefined;
+      const diffNotes: string[] = [];
+      if (invocation.diff !== undefined || (question === undefined && invocation.paths === undefined)) {
+        const ref = invocation.diff ?? "HEAD";
+        const resolvedBase = resolveDiffBase(resolved.cwd, ref);
+        const diffArgs =
+          resolvedBase === null
+            ? ["-c", "core.quotepath=false", "-c", "diff.noprefix=false", "-c", "diff.mnemonicPrefix=false", "-c", "core.fsmonitor=false", "diff", "--cached", "--no-color", "--no-ext-diff", "--no-textconv", "-U3"]
+            : ["-c", "core.quotepath=false", "-c", "diff.noprefix=false", "-c", "diff.mnemonicPrefix=false", "-c", "core.fsmonitor=false", "diff", "--no-color", "--no-ext-diff", "--no-textconv", "-U3", resolvedBase, "--"];
+        const result = spawnSync("git", diffArgs, {
+          cwd: resolved.cwd,
+          encoding: "utf8",
+          shell: false,
+          maxBuffer: 64 * 1024 * 1024,
+        });
+        if (result.status === 0) {
+          const reportExcludes = [...resolved.excludePatterns, ...resolved.presetExclude];
+          const filtered = filterAndRedactDiff(result.stdout, resolved.secretRules, {
+            // The diff report generated by `generate` applies the repository's include/exclude
+            // rules; `brief --diff` used to pass only the secret rules, so a tracked file the
+            // config excluded still appeared in the review pack.
+            excluded: (relativePath) =>
+              (resolved.include.length > 0 &&
+                !resolved.include.some((pattern) => matchesExclude(relativePath, pattern))) ||
+              reportExcludes.some((pattern) => matchesExclude(relativePath, pattern)) ||
+              defaultIgnoreReason(relativePath) !== null,
+          });
+          diffText = filtered.text;
+          if (filtered.omittedSensitive > 0) {
+            diffNotes.push(filtered.omittedSensitive + " sensitive file section(s) were omitted from the diff.");
+          }
+          if (filtered.omittedUnparseable > 0) {
+            diffNotes.push(filtered.omittedUnparseable + " unparseable file section(s) were omitted from the diff.");
+          }
+        }
+      }
+      const readBody = (relativePath: string): string | null => {
+        if (live !== null) {
+          const body = live.readRedactedFile(relativePath);
+          return body === null ? null : body.text;
+        }
+        if (isSensitivePath(relativePath)) return null;
+        const file = manifest.files.find((candidate) => candidate.relativePath === relativePath);
+        if (file === undefined) return null;
+        const snapshotDir = path.resolve(resolved.cwd, resolved.outDir);
+        // Confine against the snapshot, not against `parts/`: the reader canonicalises its base,
+        // so a symlinked `parts/` directory would otherwise become the confinement root.
+        const read = readConfinedText(
+          snapshotDir,
+          path.posix.join("parts", file.part),
+          16 * 1024 * 1024
+        );
+        if (!read.ok) return null;
+        return findSection(parsePartSections(read.text), relativePath)?.body ?? null;
+      };
+      const brief = buildBrief({
+        cwd: resolved.cwd,
+        manifest,
+        ...(question === undefined ? {} : { question }),
+        ...(changes === undefined ? {} : { changes }),
+        ...(diffText === undefined ? {} : { diff: diffText }),
+        ...(diffNotes.length === 0 ? {} : { diffNotes }),
+        readBody,
+        secretRules: resolved.secretRules,
+        maxTokens: invocation.maxTokens,
+        linesPerFile: invocation.linesPerFile,
+        includeTests: invocation.includeTestsOnly,
+        prComment: invocation.prComment,
+        ...(invocation.depth === undefined ? {} : { depth: invocation.depth }),
+        ...(invocation.maxResults === undefined ? {} : { maxResults: invocation.maxResults }),
+        ...(live === null ? {} : { trust: live.trust }),
+      });
+      if (invocation.out !== undefined) {
+        const written = writeInside(resolved.cwd, invocation.out, brief.markdown);
+        info("Wrote " + path.relative(resolved.cwd, written));
+      } else if (invocation.format !== "json") {
+        process.stdout.write(brief.markdown);
+      }
+      if (invocation.copy) {
+        copyToClipboard(brief.markdown);
+        info("Copied the brief to the clipboard.");
+      }
+      if (invocation.format === "json") {
+        const trust = live?.trust ?? brief.impact?.trust;
+        process.stdout.write(
+          JSON.stringify(
+            {
+              markdown: brief.markdown,
+              usedTokens: brief.usedTokens,
+              files: brief.files,
+              omitted: brief.omitted,
+              ...(trust === undefined ? {} : { trust }),
+            },
+            null,
+            2
+          ) + "\n"
+        );
+      }
       return 0;
     } catch (err) {
       return fail(invocation.format, (err as Error).message);
@@ -3344,8 +3834,23 @@ async function runWatchLoop(
  * looked exactly like a successful run with no output.
  */
 const entryFile = process.argv[1] ?? "";
+// Compare the real file, not its basename. Any host script named `cli.js` that imports this
+// module used to run the whole CLI on import, because the name alone was treated as proof.
+const sameFile = (left: string, right: string): boolean => {
+  try {
+    return fs.realpathSync(path.resolve(left)) === fs.realpathSync(path.resolve(right));
+  } catch {
+    return false;
+  }
+};
 const entryName = path.basename(entryFile).toLowerCase();
-const invokedDirectly = entryName === "cli.js" || entryName === "cli.cjs";
+// The name check keeps the bundled `bin.js` (which contains this module) from running `main()`
+// twice; the realpath check keeps a host script that happens to be called `cli.js` from running
+// it once. Both conditions are needed, and neither alone is proof.
+const invokedDirectly =
+  (entryName === "cli.js" || entryName === "cli.cjs") &&
+  entryFile.length > 0 &&
+  sameFile(entryFile, fileURLToPath(import.meta.url));
 
 if (invokedDirectly) {
   void main().then(

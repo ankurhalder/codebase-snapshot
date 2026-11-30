@@ -372,13 +372,13 @@ test("F12: two HTTP clients with session ids do not share era or cancellations",
   assert.ok((await modernTools.json()).result.tools.length > 0);
 });
 
-test("F6: snapshot_workspace refuses a root outside the served directories", async (t) => {
+test("F6: snapshot_validate refuses a root outside the served directories", async (t) => {
   const root = tempDir(t);
   const outside = tempDir(t);
-  const tool = buildTools().find((candidate) => candidate.name === "snapshot_workspace");
+  const tool = buildTools().find((candidate) => candidate.name === "snapshot_validate");
   assert.ok(tool);
   const outcome = await tool.handler(
-    { root: outside },
+    { root: outside, mode: "status" },
     { cwd: root, roots: [root], log: () => {} }
   );
   assert.equal(outcome.isError, true, outcome.text);

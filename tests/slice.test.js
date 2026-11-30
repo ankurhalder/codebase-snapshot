@@ -105,6 +105,28 @@ test("explain says a selection dropped the file", (t) => {
   assert.match(explained.out, /selection|slice/);
 });
 
+test("a slice follows tsconfig aliases instead of silently dropping them", (t) => {
+  const root = makeRepo(t);
+  fs.writeFileSync(
+    path.join(root, "jsconfig.json"),
+    JSON.stringify({ compilerOptions: { paths: { "@/*": ["./src/*"] } } })
+  );
+  fs.writeFileSync(
+    path.join(root, "src", "alias-util.ts"),
+    "export const aliasUtil = 1;\n"
+  );
+  fs.writeFileSync(
+    path.join(root, "src", "alias-page.ts"),
+    'import { aliasUtil } from "@/alias-util";\nexport const aliasPage = aliasUtil;\n'
+  );
+  const result = run(["generate", "--slice", "alias page", "--slice-tokens", "4000"], root);
+  assert.equal(result.code, 0, result.out);
+  const manifest = JSON.parse(fs.readFileSync(path.join(root, "snapshot", "manifest.json"), "utf8"));
+  const kept = manifest.files.map((file) => file.relativePath);
+  assert.ok(kept.includes("src/alias-page.ts"), "the named file is kept: " + kept.join(","));
+  assert.ok(kept.includes("src/alias-util.ts"), "its aliased import is kept: " + kept.join(","));
+});
+
 test("a slice that selects nothing says so instead of writing a silent empty snapshot", (t) => {
   const root = makeRepo(t);
   const result = run(["generate", "--slice", "zzzz-no-such-term"], root);

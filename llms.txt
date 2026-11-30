@@ -3,7 +3,7 @@
 > Turn any repository into an LLM-ready snapshot: code packed into size-budgeted markdown
 > parts, indexed by a JSON manifest that records every included file and every skipped one with
 > the reason, with secret redaction, and a `validate` command that fails when the code has moved.
-> The MCP server serves that snapshot as 27 tools. Works on TypeScript, JavaScript, Python, Go,
+> The MCP server serves the repository as 7 tools, live by default. Works on TypeScript, JavaScript, Python, Go,
 > Rust, Java/Kotlin, C#/.NET, PHP, Ruby, C/C++, Vue, Svelte and Astro.
 
 `codebase-snapshot` is a Node.js CLI and MCP server (Node >= 18, one runtime dependency:
@@ -30,10 +30,10 @@ longer matches it, which makes "is this context still current?" a checkable ques
 - `snapshot` (after a global install) or `npx codebase-snapshot` — the guided first run. It reports the preset it detected and the file that decided it, asks one question, then writes the config, adds the npm scripts + devDependency + .gitignore entries, installs, and generates. A project that already has a config, or that generated before, just generates. **Unattended it exits 2 rather than guessing** and names the alternatives.
 - `npx codebase-snapshot --autopilot` — the same first run with no questions, for CI, containers and agents. Keeps an existing config; `--no-install` skips the install.
 - `npx codebase-snapshot setup` — the same one-command setup spelled as a command word: write the config (kept if one exists), add the npm scripts + devDependency + .gitignore entries, install dependencies with the project's package manager, then generate. `--no-install` skips the install; `--dry-run` writes nothing.
-- `npx codebase-snapshot impact --diff main` — changed files, transitive importers with the exact specifier for every hop, and candidate tests from the existing snapshot. `--paths a,b` names the change directly; `--format json` is the stable report. It never rescans or regenerates.
+- `npx codebase-snapshot impact --diff main` — changed files, symbol-pruned transitive importers with the exact specifier for every hop, routes and candidate tests. `--paths a,b` names the change directly; `--format json` is the stable report. The live index is the default; pass `--no-live` to require the persisted snapshot.
 - `npx codebase-snapshot describe --format json` — the full contract as JSON on stdout: invocation, ordered workflow, commands, options with defaults, exit codes, presets, artifacts, config settings, output layout, safety rules, troubleshooting.
 - `npx codebase-snapshot skill` — the bundled agent skill, printed on stdout.
-- `npx codebase-snapshot skill --install` — writes the skill to the two registries agent tools read by name: `.claude/skills/codebase-snapshot/SKILL.md` and `.cursor/rules/codebase-snapshot.mdc`, and adds them to `.gitignore`. It never writes `AGENTS.md`; that file is the repository's own agent contract, so print the skill and paste it if you want it there.
+- `npx codebase-snapshot skill --install` — writes the skill to the three registries agent tools read by name: `.agents/skills/codebase-snapshot/SKILL.md`, `.claude/skills/codebase-snapshot/SKILL.md` and `.cursor/rules/codebase-snapshot.mdc`, and adds them to `.gitignore`. Add `--with-mcp` to merge a server entry into `.mcp.json`. It never writes `AGENTS.md`; that file is the repository's own agent contract, so print the skill and paste it if you want it there.
 - [package.json](https://github.com/ankurhalder/codebase-snapshot/blob/main/package.json) — npm metadata, keywords and entry points.
 - npm registry: https://registry.npmjs.org/codebase-snapshot
 
@@ -80,6 +80,20 @@ has to parse an empty string or scrape stderr for prose.
   `default-ignore`, `sensitive-file`, `sensitive-path`, `symlink`, `outside-root`, `read-error`,
   `not-file`, `nested-repository` (a submodule or nested checkout) or `excluded`. `nested-repository`
   and `not-file` only appear for candidates git listed as a directory.
+
+## New in 0.21
+
+- [LLM codebase context](https://github.com/ankurhalder/codebase-snapshot/blob/main/docs/llm-codebase-context.md): what codebase context is, why a raw dump fails, the four practical approaches, and how to keep context current.
+- [MCP server for a codebase](https://github.com/ankurhalder/codebase-snapshot/blob/main/docs/mcp-server-for-codebase.md): setup for Claude, Cursor and generic clients; the seven tools; the security boundary and large-repo limits.
+- [MCP tools](https://github.com/ankurhalder/codebase-snapshot/blob/main/docs/tools.md): every tool schema and an example call.
+- [Briefs](https://github.com/ankurhalder/codebase-snapshot/blob/main/docs/brief.md): one redacted, bounded review pack with a trust stamp.
+- [snapshot_context](https://github.com/ankurhalder/codebase-snapshot/blob/main/docs/answer.md): cited, line-numbered context inside a token budget.
+- [Health](https://github.com/ankurhalder/codebase-snapshot/blob/main/docs/health.md): hashes, secrets, host paths, accounting and freshness.
+- [Serve](https://github.com/ankurhalder/codebase-snapshot/blob/main/docs/serve.md): the browser page and MCP endpoint on one local port.
+- [Glossary](https://github.com/ankurhalder/codebase-snapshot/blob/main/docs/glossary.md): codebase snapshot, token budget, manifest, drift, MCP and agent experience.
+- [FAQ](https://github.com/ankurhalder/codebase-snapshot/blob/main/docs/faq.md): direct answers about MCP, tokens, secrets, CI and comparisons.
+- [All documentation](https://github.com/ankurhalder/codebase-snapshot/blob/main/docs/contents.md): every page, grouped by task.
+- [About](https://github.com/ankurhalder/codebase-snapshot/blob/main/docs/about.md): who maintains the project and how its claims are tested.
 
 ## Optional
 

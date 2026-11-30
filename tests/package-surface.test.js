@@ -37,15 +37,13 @@ function makeRepo(t, files) {
 
 test("every tool that reads a snapshot accepts the directory it was generated into", () => {
   const readers = [
-    "snapshot_status",
-    "snapshot_plan",
-    "snapshot_generate",
-    "snapshot_validate",
-    "snapshot_locate",
-    "snapshot_dependents",
     "snapshot_impact",
+    "snapshot_context",
+    "snapshot_locate",
     "snapshot_read",
+    "snapshot_validate",
     "snapshot_explain",
+    "snapshot_generate",
   ];
   for (const name of readers) {
     const tool = tools.get(name);
@@ -68,7 +66,7 @@ test("a snapshot generated into a custom directory is readable by every tool", a
   assert.notEqual(generated.isError, true, generated.text);
   assert.ok(fs.existsSync(path.join(root, "custom-snap", "manifest.json")));
 
-  const status = await tools.get("snapshot_status").handler({ outDir: "custom-snap" }, context);
+  const status = await tools.get("snapshot_validate").handler({ outDir: "custom-snap", mode: "status" }, context);
   assert.equal(status.structured?.present, true, `status must see it: ${status.text}`);
 
   const read = await tools.get("snapshot_read").handler(
@@ -190,4 +188,12 @@ test("create-codebase-snapshot ships the licence it declares", () => {
     readRepoFile("LICENSE"),
     "the scaffolder's licence must not drift from the repository's"
   );
+});
+
+test("the CommonJS bundles load without import.meta shims", async () => {
+  const { createRequire } = await import("node:module");
+  const requireCjs = createRequire(import.meta.url);
+  for (const bundle of ["index.cjs", "cli.cjs", "mcp.cjs"]) {
+    assert.doesNotThrow(() => requireCjs(path.join(DIST, bundle)), bundle);
+  }
 });

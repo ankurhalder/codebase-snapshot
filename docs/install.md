@@ -115,9 +115,10 @@ it exists — run:
 npx codebase-snapshot skill --install
 ```
 
-That writes `.claude/skills/codebase-snapshot/SKILL.md` and
-`.cursor/rules/codebase-snapshot.mdc`, and adds both to `.gitignore` so the install leaves
-nothing untracked. It does not touch `AGENTS.md`: that file is your project's own agent
+That writes `.agents/skills/codebase-snapshot/SKILL.md`,
+`.claude/skills/codebase-snapshot/SKILL.md` and `.cursor/rules/codebase-snapshot.mdc`, and adds
+all three to `.gitignore` so the install leaves nothing untracked. Add `--with-mcp` to merge a
+server entry into `.mcp.json`. It does not touch `AGENTS.md`: that file is your project's own agent
 contract. To put the skill there, print it and paste it —
 `npx codebase-snapshot skill >> AGENTS.md`. See
 [Using this with an AI agent](agent.md).

@@ -16,6 +16,10 @@ export interface PartSection {
   anchor: string | null;
   /** The file body, without its fence. Redacted and possibly a bounded preview. */
   body: string;
+  /** 1-based first body line in the part, when known. */
+  bodyStartLine?: number;
+  /** 1-based last body line in the part, when known. */
+  bodyEndLine?: number;
   /** `full`, `preview` or `signatures`. */
   inclusion: string | null;
   includedLines: number | null;
@@ -149,7 +153,14 @@ export function parsePartSections(partText: string): PartSection[] {
       bodyLine += 1;
     }
 
-    sections.push({ path: heading, anchor: anchorMatch?.[1] ?? null, body: body.join("\n"), inclusion, includedLines });
+    sections.push({
+      path: heading,
+      anchor: anchorMatch?.[1] ?? null,
+      body: body.join("\n"),
+      inclusion,
+      includedLines,
+      ...(body.length === 0 ? {} : { bodyStartLine: fenceLine + 2, bodyEndLine: bodyLine }),
+    });
     index = bodyLine + 1;
   }
 

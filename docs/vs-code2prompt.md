@@ -65,3 +65,10 @@ produces a prompt that might contain it.
 If your problem is *"my prompt is not structured the way I want"*, code2prompt solves it and this
 tool does not. If your problem is *"my context does not fit, and I cannot tell whether it is still
 accurate"*, that is this tool's entire reason to exist.
+
+## Is codebase-snapshot a code2prompt alternative?
+
+They solve different halves of the problem. code2prompt renders a prompt from a repository;
+codebase-snapshot writes a bounded, indexed payload and can tell you when that payload is stale.
+If your prompt is already the right shape, keep code2prompt. If the payload is the problem, start
+with [LLM codebase context](llm-codebase-context.md).

@@ -11,11 +11,16 @@ import {
 } from "../config.js";
 import { collectFiles, findSecretInPath, getGitInfo } from "../scanner/files.js";
 import { readStagedBlob, resolveChangedScope } from "../scanner/changed.js";
-import { buildImportResolver, importsChangedFile, tsconfigPathsFor } from "../scanner/dependents.js";
+import {
+  buildImportResolver,
+  importsChangedFile,
+  tsconfigPathsFor,
+  workspaceResolutionFor,
+} from "../scanner/dependents.js";
 import type { ImportResolver } from "../scanner/dependents.js";
 import { importsOfFile } from "../ast/imports.js";
 import { verifySnapshotSignature } from "../signing.js";
-import { readConfinedBytes } from "../security/confine.js";
+import { confinedFileExists, readConfinedBytes, readConfinedText } from "../security/confine.js";
 import { SCHEMA_VERSION, isOurGeneratorName } from "../version.js";
 import { BINARY_SCAN_BYTES, decodeText, isBinaryExtension, isBinaryFile } from "../scanner/binary.js";
 import type {
@@ -522,6 +527,46 @@ export function describeManifestShapeProblem(value: unknown): string | null {
   if (!candidate.layers || typeof candidate.layers !== "object" || Array.isArray(candidate.layers)) {
     return 'missing "layers" object';
   }
+
+  // `validate` reads `delta.base.path` and iterates `delta.unchanged`; both were unvalidated, so
+  // a malformed delta could throw instead of returning a shape error, and a crafted base path
+  // could point the read outside the repository. This is an input document, not a trusted one.
+  const delta = candidate.delta;
+  if (delta !== undefined) {
+    if (!delta || typeof delta !== "object" || Array.isArray(delta)) {
+      return '`delta` must be an object';
+    }
+    const deltaFields = delta as Record<string, unknown>;
+    const base = deltaFields.base;
+    if (!base || typeof base !== "object" || Array.isArray(base)) {
+      return '`delta.base` must be an object';
+    }
+    const baseFields = base as Record<string, unknown>;
+    if (typeof baseFields.path !== "string" || !isConfinedRelative(baseFields.path)) {
+      return '`delta.base.path` must be a repository-relative path';
+    }
+    if (
+      typeof baseFields.fingerprint !== "string" ||
+      !/^[0-9a-f]{64}$/.test(baseFields.fingerprint)
+    ) {
+      return '`delta.base.fingerprint` must be a 64-character lowercase sha256 hex digest';
+    }
+    if (
+      typeof baseFields.generatedAt !== "string" ||
+      baseFields.generatedAt.trim().length === 0
+    ) {
+      return '`delta.base.generatedAt` must be a non-empty string';
+    }
+    for (const key of ["added", "changed", "removed", "unchanged"]) {
+      const value = deltaFields[key];
+      if (
+        !Array.isArray(value) ||
+        value.some((entry) => typeof entry !== "string" || !isConfinedRelative(entry))
+      ) {
+        return `\`delta.${key}\` must be an array of repository-relative paths`;
+      }
+    }
+  }
   return null;
 }
 
@@ -562,14 +607,24 @@ export function validateSnapshot(
   }
 
   let manifest: Manifest;
-  try {
-    manifest = JSON.parse(fs.readFileSync(manifestPath, "utf8")) as Manifest;
-  } catch (err) {
+  const read = readConfinedText(path.dirname(manifestPath), path.basename(manifestPath), 64 * 1024 * 1024);
+  if (!read.ok) {
     return {
       valid: false,
       manifestPresent: true,
       drift: emptyDrift(),
-      errors: [`Failed to parse snapshot manifest: ${(err as Error).message}`],
+      errors: ["Failed to parse snapshot manifest: the file could not be read."],
+      warnings: [],
+    };
+  }
+  try {
+    manifest = JSON.parse(read.text) as Manifest;
+  } catch {
+    return {
+      valid: false,
+      manifestPresent: true,
+      drift: emptyDrift(),
+      errors: ["Failed to parse snapshot manifest: invalid JSON."],
       warnings: [],
     };
   }
@@ -700,6 +755,30 @@ export function validateSnapshot(
     return skippedReasons.get(maskedPath(diskFile, config.secretRules)) ?? null;
   };
 
+  // A delta records the files that did not change in `delta.unchanged`, and they are not in
+  // `files[]` to be hashed. Without the base manifest there is nothing to compare them with, so
+  // an edit to one of them was invisible: validate returned green forever. Read the base once,
+  // when it is reachable from the recorded (repository-relative) path.
+  const delta = manifest.delta;
+  let deltaBaseHashes: Map<string, string> | null = null;
+  if (delta !== undefined) {
+    try {
+      // The base path comes from a manifest, which is an input. Resolve it through the same
+      // confined, size-capped reader as the manifest itself; an absolute path, a symlink or a
+      // `../` escape must not turn validate into a host-file reader.
+      const baseRead = readConfinedText(config.cwd, delta.base.path, 64 * 1024 * 1024);
+      if (baseRead.ok) {
+        const parsed = JSON.parse(baseRead.text) as Manifest;
+        const problem = describeManifestShapeProblem(parsed);
+        if (problem === null) {
+          deltaBaseHashes = new Map(parsed.files.map((file) => [file.relativePath, file.hashSha256]));
+        }
+      }
+    } catch {
+      deltaBaseHashes = null;
+    }
+  }
+
   /**
    * The changed-files scope the snapshot was generated under, re-resolved now.
    *
@@ -750,6 +829,7 @@ export function validateSnapshot(
       collection.files.map((file) => ({ relativePath: file })),
       {
         tsconfig: tsconfigPathsFor(config.cwd),
+        workspace: workspaceResolutionFor(config.cwd, collection.files),
         ...(unchangedScope === null ? {} : { extraPaths: unchangedScope }),
       }
     );
@@ -816,6 +896,20 @@ export function validateSnapshot(
           if (unchangedScope.has(diskFile) || becameDependent(diskFile)) {
             drift.missingInSnapshot.push(diskFile);
           }
+        } else if (deltaBaseHashes !== null) {
+          // `--delta` is a scope too, but it is recorded in `manifest.delta`, not in
+          // `config.changedSince`. Re-hash the files the delta called unchanged against the base
+          // snapshot's hashes. An edit means the delta is stale and the file belongs in a fresh
+          // delta, which is exactly `missingInSnapshot`.
+          const baseHash = deltaBaseHashes.get(diskFile);
+          if (baseHash !== undefined) {
+            try {
+              const diskHash = sha256Hex(fs.readFileSync(path.join(config.cwd, diskFile)));
+              if (diskHash !== baseHash) drift.missingInSnapshot.push(diskFile);
+            } catch {
+              drift.unreadable.push(diskFile);
+            }
+          }
         }
         continue;
       }
@@ -870,6 +964,33 @@ export function validateSnapshot(
     }
     if (diskHash !== snapshotHash) {
       drift.hashMismatches.push({ path: diskFile, diskHash, snapshotHash });
+    }
+  }
+
+  if (delta !== undefined && Array.isArray(delta.unchanged)) {
+    for (const relativePath of delta.unchanged) {
+      const full = path.resolve(config.cwd, relativePath);
+      const rel = path.relative(config.cwd, full);
+      if (rel === "" || rel === ".." || rel.startsWith(".." + path.sep) || path.isAbsolute(rel)) {
+        continue;
+      }
+      let stats: fs.Stats | null = null;
+      try {
+        stats = fs.lstatSync(full);
+      } catch {
+        stats = null;
+      }
+      if (stats === null) {
+        drift.configMismatches.push(
+          `delta: ${maskedPath(relativePath, config.secretRules)} is recorded as unchanged but no longer exists on disk`
+        );
+      } else if (!stats.isFile()) {
+        // `existsSync` follows a directory or symlink and answers true. A file replaced by one is
+        // still drift: the delta promised a regular file with the base snapshot's bytes.
+        drift.configMismatches.push(
+          `delta: ${maskedPath(relativePath, config.secretRules)} is recorded as unchanged but is no longer a regular file`
+        );
+      }
     }
   }
 
@@ -978,7 +1099,9 @@ export function validateSnapshot(
       });
       continue;
     }
-    const partRead = readConfinedBytes(partsDir, part.filename);
+    // The base is the snapshot directory, not `snapshot/parts`: `resolveConfined` canonicalises
+    // its base, so passing `parts` would accept a junction pointing that directory anywhere.
+    const partRead = readConfinedBytes(snapshotDir, path.posix.join("parts", part.filename));
     if (!partRead.ok) {
       drift.partIssues.push({
         part: part.filename,
@@ -1484,6 +1607,9 @@ export function validateSnapshot(
         if (target.length === 0 || /^[a-z][a-z0-9+.-]*:/i.test(target)) continue;
         const resolved = path.resolve(snapshotDir, "reports", target);
         const relative = path.relative(snapshotDir, resolved);
+        // Follow the same confinement rule as every other read: `existsSync` follows a link and
+        // would report a junctioned `parts/` as present even when validation refuses its bytes.
+        const linkTarget = relative.split(path.sep).join("/");
         const escapes =
           relative === ".." ||
           relative.startsWith(`..${path.sep}`) ||
@@ -1500,7 +1626,7 @@ export function validateSnapshot(
             !partsRelative.startsWith("../") &&
             !path.isAbsolute(partsRelative));
         const expectedToBeAbsent = !config.artifacts.parts && pointsIntoParts;
-        if (escapes || (!expectedToBeAbsent && !fs.existsSync(resolved))) {
+        if (escapes || (!expectedToBeAbsent && !confinedFileExists(snapshotDir, linkTarget))) {
           drift.partIssues.push({
             part: key,
             issue: `links to ${maskedPath(target, config.secretRules)}, which does not exist in the snapshot`,
@@ -1584,7 +1710,15 @@ export function validateSnapshot(
     if (!outcome.ok) errors.push("signature: " + outcome.reason + ".");
   }
 
-  if (manifest.slice !== undefined || manifest.budget !== undefined) {
+  if (manifest.delta !== undefined) {
+    warnings.push(
+      "This snapshot is a selection (--delta); files in delta.unchanged were " +
+        (deltaBaseHashes === null
+          ? "not re-hashed because the base manifest could not be read"
+          : "re-hashed against the base manifest") +
+        ", and the planner was not re-run, so a file the delta left out is not reported as missing.",
+    );
+  } else if (manifest.slice !== undefined || manifest.budget !== undefined) {
     warnings.push(
       "This snapshot is a selection (" +
         (manifest.slice !== undefined ? "--slice" : "--budget-tokens") +

@@ -40,7 +40,7 @@ export interface GenerateSummary {
   /**
    * The most common skip reasons, ranked.
    *
-   * `snapshot_plan` prints these, and it now runs off-thread too — so the ranking is computed
+   * `snapshot_generate` with dryRun prints these, and it runs off-thread too — so the ranking is computed
    * where the manifest is, and the whole `skipped[]` array (one record per path, thousands of
    * them) does not cross the thread boundary to be counted here.
    */
@@ -91,9 +91,10 @@ export function workerEntry(
  * re-ship.
  */
 const WORKER_SOURCE = `
-const { parentPort, workerData } = require("node:worker_threads");
-
 (async () => {
+  // Eval-mode workers are CommonJS on older Node releases and ESM on newer ones. Dynamic import
+  // works in both; a static require here threw "require is not defined" on Node 24.
+  const { parentPort, workerData } = await import("node:worker_threads");
   try {
     const mod = await import(workerData.entryUrl);
     const loaded =

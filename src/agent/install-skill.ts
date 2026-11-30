@@ -4,11 +4,16 @@ import * as path from "node:path";
 import { appendGitignoreEntries, gitignorePath } from "../gitignore.js";
 import { SKILL_NAME, renderSkill } from "./skill.js";
 
-export type SkillTarget = "claude" | "cursor" | "all";
-export const SKILL_TARGETS: SkillTarget[] = ["claude", "cursor", "all"];
+export type SkillTarget = "agents" | "claude" | "cursor" | "all";
+export const SKILL_TARGETS: SkillTarget[] = ["agents", "claude", "cursor", "all"];
 
 export interface SkillWrite {
   target: Exclude<SkillTarget, "all">;
+  path: string;
+  action: "created" | "updated" | "unchanged";
+}
+
+export interface McpWrite {
   path: string;
   action: "created" | "updated" | "unchanged";
 }
@@ -20,6 +25,7 @@ export interface SkillInstallResult {
   gitignored: string[];
   /** Anything the user has to know but that did not stop the install. */
   notes: string[];
+  mcp?: McpWrite;
 }
 
 const REFUSED = "Refusing to install the agent skill";
@@ -36,6 +42,8 @@ const LEGACY_AGENTS_MARKER = "<!-- codebase-snapshot:skill:start -->";
 /** Where each target puts the skill, relative to the repository root. */
 function targetPath(cwd: string, target: Exclude<SkillTarget, "all">): string {
   switch (target) {
+    case "agents":
+      return path.join(cwd, ".agents", "skills", SKILL_NAME, "SKILL.md");
     case "claude":
       return path.join(cwd, ".claude", "skills", SKILL_NAME, "SKILL.md");
     case "cursor":
@@ -155,12 +163,16 @@ function legacyAgentsNote(cwd: string): string | null {
  * someone else's repository; leaving them untracked turns a one-line command into a
  * decision about what to commit.
  */
-export function installSkill(cwd: string, target: SkillTarget = "all"): SkillInstallResult {
+export function installSkill(
+  cwd: string,
+  target: SkillTarget = "all",
+  options: { withMcp?: boolean } = {}
+): SkillInstallResult {
   const skill = renderSkill();
   const written: SkillWrite[] = [];
   const notes: string[] = [];
   const wanted: Array<Exclude<SkillTarget, "all">> =
-    target === "all" ? ["claude", "cursor"] : [target];
+    target === "all" ? ["agents", "claude", "cursor"] : [target];
 
   for (const item of wanted) assertWritableInsideRepository(cwd, targetPath(cwd, item));
 
@@ -171,6 +183,8 @@ export function installSkill(cwd: string, target: SkillTarget = "all"): SkillIns
   if (createsSomething) {
     assertWritableInsideRepository(cwd, path.join(cwd, ".gitignore"));
   }
+
+  const pendingMcp = options.withMcp === true ? prepareMcpConfig(cwd) : null;
 
   for (const item of wanted) {
     written.push(writeIfChanged(item, targetPath(cwd, item), skill));
@@ -185,7 +199,61 @@ export function installSkill(cwd: string, target: SkillTarget = "all"): SkillIns
   const legacy = legacyAgentsNote(cwd);
   if (legacy !== null) notes.push(legacy);
 
-  return { cwd, written, gitignored: ignore.added, notes };
+  let mcp: McpWrite | undefined;
+  if (pendingMcp !== null) {
+    if (pendingMcp.note !== null) notes.push(pendingMcp.note);
+    if (pendingMcp.content !== null) {
+      fs.writeFileSync(pendingMcp.filePath, pendingMcp.content, "utf8");
+    }
+    mcp = { path: pendingMcp.filePath, action: pendingMcp.action };
+  }
+
+  return { cwd, written, gitignored: ignore.added, notes, ...(mcp === undefined ? {} : { mcp }) };
+}
+
+function prepareMcpConfig(
+  cwd: string
+): { filePath: string; action: McpWrite["action"]; content: string | null; note: string | null } {
+  const filePath = path.join(cwd, ".mcp.json");
+  assertWritableInsideRepository(cwd, filePath);
+  const desired = { command: "npx", args: ["-y", "codebase-snapshot@latest", "mcp"] };
+  let parsed: Record<string, unknown> = {};
+  let existing: string | null = null;
+  if (fs.existsSync(filePath)) {
+    existing = fs.readFileSync(filePath, "utf8");
+    let candidate: unknown;
+    try {
+      candidate = JSON.parse(existing);
+    } catch {
+      throw new Error(REFUSED + ": .mcp.json is not valid JSON. Fix it or remove it, then run again.");
+    }
+    if (candidate === null || typeof candidate !== "object" || Array.isArray(candidate)) {
+      throw new Error(REFUSED + ": .mcp.json must contain a JSON object.");
+    }
+    parsed = candidate as Record<string, unknown>;
+  }
+  const servers = parsed.mcpServers;
+  if (servers !== undefined && (servers === null || typeof servers !== "object" || Array.isArray(servers))) {
+    throw new Error(REFUSED + ": .mcp.json#mcpServers must be an object.");
+  }
+  const map = (servers ?? {}) as Record<string, unknown>;
+  const current = map["codebase-snapshot"];
+  if (current !== undefined) {
+    if (JSON.stringify(current) === JSON.stringify(desired)) {
+      return { filePath, action: "unchanged", content: null, note: null };
+    }
+    return {
+      filePath,
+      action: "unchanged",
+      content: null,
+      note: "Kept the existing codebase-snapshot entry in .mcp.json; it differs from the generated one.",
+    };
+  }
+  map["codebase-snapshot"] = desired;
+  parsed.mcpServers = map;
+  const text = JSON.stringify(parsed, null, 2) + "\n";
+  if (text === existing) return { filePath, action: "unchanged", content: null, note: null };
+  return { filePath, action: existing === null ? "created" : "updated", content: text, note: null };
 }
 
 /** True when the target name is one this command understands. */

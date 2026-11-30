@@ -355,10 +355,20 @@ export function buildAgentContract(): AgentContract {
         name: "impact",
         aliases: [],
         summary:
-          "Report the changed files, their transitive importers and candidate tests from the " +
-          "existing snapshot. Use --diff <ref> for a git change or --paths <a,b> for explicit " +
-          "paths; the report never regenerates the snapshot.",
+          "Report the changed files, their symbol-pruned transitive importers, and candidate tests " +
+          "from the live index (no generated snapshot required) or a persisted snapshot with " +
+          "--no-live. Defaults to --diff HEAD when neither --diff nor --paths is given.",
         positionals: [],
+        exits: [0, 1, 2],
+      },
+      {
+        name: "brief",
+        aliases: [],
+        summary:
+          "Pack one redacted, bounded Markdown review or question brief. Use a question, --diff <ref> " +
+          "or --paths <a,b>; --copy copies it, --out writes it, --format json returns the same brief " +
+          "as a structured document.",
+        positionals: ["[question]"],
         exits: [0, 1, 2],
       },
       {
@@ -422,7 +432,7 @@ export function buildAgentContract(): AgentContract {
         aliases: [],
         summary:
           "Print the agent skill, or --install it into the tool registries this repository's " +
-          "agent reads (.claude/skills, .cursor/rules). Files it creates are added to " +
+          "agent reads (.agents/skills, .claude/skills, .cursor/rules). Files it creates are added to " +
           ".gitignore. It never writes AGENTS.md: that file belongs to the repository.",
         positionals: [],
         exits: [0, 1, 2],
@@ -467,7 +477,7 @@ export function buildAgentContract(): AgentContract {
         default: null,
         appliesTo: optionAppliesTo("diff"),
         summary:
-          "impact only: compare the working tree against this git ref. The set includes committed, " +
+          "impact and brief: compare the working tree against this git ref. The set includes committed, " +
           "staged, unstaged and untracked changes relative to the ref.",
       },
       {
@@ -476,7 +486,7 @@ export function buildAgentContract(): AgentContract {
         default: null,
         appliesTo: optionAppliesTo("paths"),
         summary:
-          "impact only: comma-separated repository-relative paths to treat as the change. Mutually " +
+          "impact and brief: comma-separated repository-relative paths to treat as the change. Mutually " +
           "exclusive with --diff.",
       },
       {
@@ -484,14 +494,107 @@ export function buildAgentContract(): AgentContract {
         type: "number",
         default: 3,
         appliesTo: optionAppliesTo("depth"),
-        summary: "impact only: reverse-import hops to follow, 1-8 (default 3).",
+        summary: "impact and brief: reverse-import hops to follow, 1-8 (default 3).",
       },
       {
         flag: "--max-results",
         type: "number",
         default: 200,
         appliesTo: optionAppliesTo("max-results"),
-        summary: "impact only: maximum affected files, 1-1000 (default 200).",
+        summary: "impact and brief: maximum affected files, 1-1000 (default 200).",
+      },
+      {
+        flag: "--no-cache",
+        type: "boolean",
+        default: false,
+        appliesTo: optionAppliesTo("no-cache"),
+        summary: "impact/brief only: bypass the OS live-index summary cache.",
+      },
+      {
+        flag: "--no-live",
+        type: "boolean",
+        default: false,
+        appliesTo: optionAppliesTo("no-live"),
+        summary: "impact/brief only: require the generated snapshot instead of using the live index.",
+      },
+      {
+        flag: "--tests-paths",
+        type: "boolean",
+        default: false,
+        appliesTo: optionAppliesTo("tests-paths"),
+        summary: "impact only: print candidate test paths, one per line.",
+      },
+      {
+        flag: "--run",
+        type: "boolean",
+        default: false,
+        appliesTo: optionAppliesTo("run"),
+        summary:
+          "impact only: run the repository's own Vitest, Jest or node --test entry against the " +
+          "candidate tests. shell:false; build/config changes add a full-suite warning.",
+      },
+      {
+        flag: "--precise",
+        type: "boolean",
+        default: false,
+        appliesTo: optionAppliesTo("precise"),
+        summary: "impact only: add compiler-resolved symbol references to the report.",
+      },
+      {
+        flag: "--include-imports",
+        type: "boolean",
+        default: false,
+        appliesTo: optionAppliesTo("include-imports"),
+        summary: "impact only: include outgoing dependencies of changed files.",
+      },
+      {
+        flag: "--include-cycles",
+        type: "boolean",
+        default: false,
+        appliesTo: optionAppliesTo("include-cycles"),
+        summary: "impact only: include import cycles in the impacted subgraph.",
+      },
+      {
+        flag: "--copy",
+        type: "boolean",
+        default: false,
+        appliesTo: optionAppliesTo("copy"),
+        summary: "brief only: copy the brief to the platform clipboard.",
+      },
+      {
+        flag: "--out",
+        type: "string",
+        default: "unset",
+        appliesTo: optionAppliesTo("out"),
+        summary: "brief only: write the brief to this repository-relative path.",
+      },
+      {
+        flag: "--max-tokens",
+        type: "number",
+        default: 12000,
+        appliesTo: optionAppliesTo("max-tokens"),
+        summary: "brief only: token budget for the assembled brief.",
+      },
+      {
+        flag: "--lines-per-file",
+        type: "number",
+        default: 80,
+        appliesTo: optionAppliesTo("lines-per-file"),
+        summary: "brief only: line window per included file (minimum 10).",
+      },
+      {
+        flag: "--include-tests",
+        type: "boolean",
+        default: false,
+        appliesTo: optionAppliesTo("include-tests"),
+        summary: "brief only: include candidate test files.",
+      },
+      {
+        flag: "--with-mcp",
+        type: "boolean",
+        default: false,
+        appliesTo: optionAppliesTo("with-mcp"),
+        summary: "skill --install only: merge a codebase-snapshot server entry into .mcp.json.",
       },
       {
         flag: "--max-part-bytes",
@@ -891,7 +994,9 @@ export function buildAgentContract(): AgentContract {
         // `optionAppliesTo` always returns the explicit slash list, so this is the same scoped form
         // as every other option — no prose sentinel a machine consumer could misread.
         appliesTo: optionAppliesTo("format"),
-        summary: 'Output format: "text" or "json". JSON goes to stdout, progress to stderr.',
+        summary:
+          'Output format: "text" or "json"; impact and brief also accept "markdown" and "pr-comment". ' +
+          "JSON goes to stdout, progress to stderr.",
       },
       {
         flag: "--mode",
@@ -900,8 +1005,8 @@ export function buildAgentContract(): AgentContract {
         appliesTo: optionAppliesTo("mode"),
         summary:
           "Select the command when no command word is given. Values: generate, validate, check, " +
-          "report, init, setup, explain, diff, describe, skill, mcp. A command word and --mode must " +
-          "name the same command; a contradiction is a usage error (exit 2).",
+          "report, init, setup, explain, diff, describe, skill, mcp, health, impact, brief, update, serve. " +
+          "A command word and --mode must name the same command; a contradiction is a usage error (exit 2).",
       },
       {
         flag: "--cwd",
@@ -991,7 +1096,7 @@ export function buildAgentContract(): AgentContract {
         type: "string",
         default: "all",
         appliesTo: optionAppliesTo("target"),
-        summary: 'Where to install: "claude", "cursor" or "all".',
+        summary: 'Where to install: "agents", "claude", "cursor" or "all".',
       },
       {
         flag: "--no-install",

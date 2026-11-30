@@ -8,15 +8,7 @@ import { fileURLToPath } from "node:url";
 import { buildTools } from "../dist/mcp.js";
 
 /**
- * `snapshot_plan` reads and parses every file in the repository, so it blocks the server for as
- * long as a generate does — the failure the worker thread was added to fix. The worker was applied
- * to one of the two generate call sites.
- *
- * The threading itself has no observable output: a dry run writes nothing either way, and a
- * tool-call timeout is what the fix prevents, not what it produces. So the wiring is asserted from
- * the source text — the same technique this repository uses for the three properties that have no
- * behavioural signal — and the behaviour (same numbers, nothing written, config honoured) is
- * asserted against the tool.
+ * Generate with dryRun reads and parses every file, so it must stay on the worker thread.
  */
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -53,22 +45,12 @@ function makeProject(t) {
   return root;
 }
 
-test("snapshot_plan does its generate on the worker thread", () => {
-  const plan = TOOLS_SOURCE.slice(TOOLS_SOURCE.indexOf("const planTool"));
+test("snapshot_generate runs dryRun on the worker thread", () => {
   const generate = TOOLS_SOURCE.slice(TOOLS_SOURCE.indexOf("const generateTool"));
-
-  assert.match(
-    plan,
-    /await generateInWorker\(\s*workspace\.root,\s*workspace\.cliOptions,\s*\{[^}]*dryRun: true/,
-    "the plan handler must await the worker with a dry run"
-  );
-  assert.doesNotMatch(plan, /generateSnapshot\(/, "and must not generate on the RPC thread");
-  assert.match(generate, /await generateInWorker\(/, "the generate handler keeps its worker call");
-  assert.match(
-    WORKER_SOURCE,
-    /workerData\.dryRun === true/,
-    "the worker applies the dry-run flag it is given"
-  );
+  assert.match(generate, /args\.dryRun === true/, "the handler reads dryRun");
+  assert.match(generate, /await generateInWorker\(/, "it awaits the worker");
+  assert.doesNotMatch(generate, /generateSnapshot\(/, "it does not generate on the RPC thread");
+  assert.match(WORKER_SOURCE, /workerData\.dryRun === true/, "the worker applies the flag");
   assert.match(WORKER_SOURCE, /dryRun: options\.dryRun === true/, "the caller passes it across");
 });
 
@@ -76,7 +58,7 @@ test("a plan reports the run it would make and writes nothing", async (t) => {
   const root = makeProject(t);
   const context = contextFor(root);
 
-  const plan = await call("snapshot_plan", {}, context);
+  const plan = await call("snapshot_generate", { dryRun: true }, context);
   assert.ok(!plan.isError, plan.text);
   assert.match(plan.text, /Dry run — nothing was written/);
   assert.equal(plan.structured.preset, "node-lib", "the fixture is a Node library");
@@ -105,7 +87,7 @@ test("a plan reports the run it would make and writes nothing", async (t) => {
 test("a plan lists the skip reasons the worker ranked", async (t) => {
   const root = makeProject(t);
   const context = contextFor(root);
-  const plan = await call("snapshot_plan", { root: "." }, context);
+  const plan = await call("snapshot_generate", { dryRun: true, root: "." }, context);
   assert.ok(!plan.isError, plan.text);
   assert.ok(Array.isArray(plan.structured.skipReasons));
   assert.ok(

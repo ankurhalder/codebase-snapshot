@@ -29,7 +29,7 @@ If you want the most popular, most integrated tool: **use repomix.**
 | Reproducible output | Parts are byte-identical across runs; a fingerprint covers them | Content is stable; no published determinism guarantee |
 | Staleness check | `validate` re-hashes the repository and exits non-zero on drift | Not a feature |
 | Remote repositories | **Yes** — `--remote` clones an HTTPS URL (or `file://` with `--allow-private`); git is required | **Yes** — packs a GitHub URL directly |
-| MCP server | **Yes** — 27 tools over stdio, and it serves the validated snapshot rather than the working tree | **Yes** — packs a repository, including by URL |
+| MCP server | **Yes** — 7 tools over stdio, live by default and validated on request | **Yes** — packs a repository, including by URL |
 | Secret handling | 32 default rules, value-span masking, per-line audit table | Secretlint integration |
 | Language awareness | 25 presets, AST or structural summaries labelled by confidence | Tree-sitter parsing with a compression mode |
 | Adoption | New | **Mature** — large user base, many integrations |
@@ -89,3 +89,12 @@ repomix is the safer recommendation for most people today, because maturity and 
 more than any single feature. This tool exists for the narrower case where a size ceiling, a drift
 check and reproducibility are requirements rather than nice-to-haves — and for the case where an
 agent has to operate it without a human reading the docs first.
+
+## Is codebase-snapshot a repomix alternative?
+
+Yes, for a narrower job. repomix is the better choice when you want one file, wide format
+support and a mature integration list. codebase-snapshot is the better choice when the
+artefact has to stay under a byte ceiling, record every omission, redact secrets and prove it
+still matches the tree. If you are searching for a repomix alternative because a pack was too
+large or too stale, start with [LLM codebase context](llm-codebase-context.md) and the
+[token-budget guide](how-to-context-budget.md).

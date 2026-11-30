@@ -1,5 +1,10 @@
 import ts from "typescript";
-import type { SourceSummary } from "../types.js";
+import type {
+  DeclarationSpan,
+  ImportBinding,
+  ReExportBinding,
+  SourceSummary,
+} from "../types.js";
 
 const ROUTE_HANDLER_NAMES = new Set([
   "GET",
@@ -51,6 +56,32 @@ function bindingNames(name: ts.BindingName, into: string[]): void {
     if (ts.isOmittedExpression(element)) continue;
     bindingNames(element.name, into);
   }
+}
+
+function importedBindingNames(name: ts.BindingName): string[] {
+  if (ts.isIdentifier(name)) return ["*"];
+  if (!ts.isObjectBindingPattern(name)) return ["*"];
+  const names: string[] = [];
+  for (const element of name.elements) {
+    if (ts.isOmittedExpression(element)) continue;
+    if (element.dotDotDotToken !== undefined) return ["*"];
+    if (element.propertyName !== undefined) {
+      if (
+        ts.isIdentifier(element.propertyName) ||
+        ts.isStringLiteral(element.propertyName) ||
+        ts.isNumericLiteral(element.propertyName)
+      ) {
+        names.push(element.propertyName.text);
+      } else {
+        return ["*"];
+      }
+    } else if (ts.isIdentifier(element.name)) {
+      names.push(element.name.text);
+    } else {
+      bindingNames(element.name, names);
+    }
+  }
+  return names.length === 0 ? ["*"] : names;
 }
 
 /** The names an object literal binds, for `module.exports = { a, b }`. */
@@ -158,6 +189,30 @@ export function summarizeTypeScriptSource(
     routeHandlers: [],
   };
 
+  const importBindings: ImportBinding[] = [];
+  const reExportBindings: ReExportBinding[] = [];
+  const declarationSpans: DeclarationSpan[] = [];
+  let declarationSpansOmitted = false;
+  let topLevel = new Set<ts.Node>();
+  const parentByNode = new WeakMap<ts.Node, ts.Node>();
+  const lineSpan = (node: ts.Node): { startLine: number; endLine: number } => {
+    const start = sourceFile.getLineAndCharacterOfPosition(node.getStart(sourceFile)).line + 1;
+    const end = sourceFile.getLineAndCharacterOfPosition(node.getEnd()).line + 1;
+    return { startLine: start, endLine: end };
+  };
+  const addSpan = (
+    name: string,
+    kind: DeclarationSpan["kind"],
+    exported: boolean,
+    node: ts.Node
+  ): void => {
+    if (declarationSpans.length >= 2000) {
+      declarationSpansOmitted = true;
+      return;
+    }
+    declarationSpans.push({ name, kind, exported, ...lineSpan(node) });
+  };
+
   const lowerPath = relativePath.toLowerCase();
   const scriptKind = /\.tsx$/.test(lowerPath)
     ? ts.ScriptKind.TSX
@@ -191,6 +246,7 @@ export function summarizeTypeScriptSource(
         .length
     : countSyntacticErrors(relativePath, content);
   if (parseErrors > 0) summary.parseErrors = parseErrors;
+  topLevel = new Set(sourceFile.statements);
 
   // Module directives ("use client" / "use server") are only meaningful in the
   // prologue: the first run of string-literal expression statements.
@@ -283,7 +339,37 @@ export function summarizeTypeScriptSource(
     const node = stack.pop() as ts.Node;
 
     if (ts.isImportDeclaration(node) && ts.isStringLiteral(node.moduleSpecifier)) {
-      summary.imports.push(node.moduleSpecifier.text);
+      const specifier = node.moduleSpecifier.text;
+      summary.imports.push(specifier);
+      const clause = node.importClause;
+      if (clause === undefined) {
+        importBindings.push({ specifier, importedNames: ["*"], typeOnly: false });
+      } else {
+        const names: string[] = [];
+        let hasValue = false;
+        let hasTypeOnlyElement = false;
+        if (clause.name !== undefined) {
+          names.push("default");
+          hasValue = true;
+        }
+        if (clause.namedBindings !== undefined) {
+          if (ts.isNamespaceImport(clause.namedBindings)) {
+            names.push("*");
+            hasValue = true;
+          } else {
+            for (const element of clause.namedBindings.elements) {
+              names.push(element.propertyName?.text ?? element.name.text);
+              if (element.isTypeOnly) hasTypeOnlyElement = true;
+              else hasValue = true;
+            }
+          }
+        }
+        importBindings.push({
+          specifier,
+          importedNames: names.length === 0 ? ["*"] : names,
+          typeOnly: clause.isTypeOnly || (hasTypeOnlyElement && !hasValue),
+        });
+      }
     }
 
     // `import foo = require("./x")`. Only the external form is an import edge; `import A = B.C`
@@ -294,12 +380,14 @@ export function summarizeTypeScriptSource(
       node.moduleReference.expression !== undefined &&
       ts.isStringLiteral(node.moduleReference.expression)
     ) {
-      summary.imports.push(node.moduleReference.expression.text);
+      const specifier = node.moduleReference.expression.text;
+      summary.imports.push(specifier);
+      importBindings.push({ specifier, importedNames: ["*"], typeOnly: false });
     }
 
     // `require("./x")` and `import("./x")`. Neither is an `ImportDeclaration`, so both were
     // invisible: a CommonJS project, and any code that lazy-loads with `await import()`, recorded
-    // no import edges at all — which is what `manifest.indexes.imports`, `snapshot_dependents` and
+    // no import edges at all — which is what `manifest.indexes.imports`, `impact`, `snapshot_impact` and
     // `--with-dependents` are built from. Only a string-literal argument counts: a computed
     // specifier is an expression, and guessing at which module it names would put a wrong edge in
     // the graph, which is worse than a missing one.
@@ -308,11 +396,20 @@ export function summarizeTypeScriptSource(
       if (firstArgument !== undefined && ts.isStringLiteral(firstArgument)) {
         const isDynamicImport = node.expression.kind === ts.SyntaxKind.ImportKeyword;
         const isRequire = ts.isIdentifier(node.expression) && node.expression.text === "require";
-        if (isDynamicImport || isRequire) summary.imports.push(firstArgument.text);
+        if (isDynamicImport || isRequire) {
+          const specifier = firstArgument.text;
+          summary.imports.push(specifier);
+          const parent = parentByNode.get(node);
+          const names =
+            isRequire && parent !== undefined && ts.isVariableDeclaration(parent)
+              ? importedBindingNames(parent.name)
+              : ["*"];
+          importBindings.push({ specifier, importedNames: names, typeOnly: false });
+        }
       }
       // Express/Hono/Koa/Fastify route registration: `router.get("/x", handler)`.
       //
-      // The path is the point. The first version pushed only the verb, so `snapshot_routes`
+      // The path is the point. The first version pushed only the verb, so `snapshot_locate`
       // printed `GET  (src/index.ts)` — a method with no route — for every Express application,
       // and a reader could not tell `/health` from `/users/:id`. Method-only handlers (Next.js
       // `export async function GET()`) stay method-only, because there is no literal to record.
@@ -331,12 +428,32 @@ export function summarizeTypeScriptSource(
 
     if (ts.isExportDeclaration(node)) {
       if (node.moduleSpecifier && ts.isStringLiteral(node.moduleSpecifier)) {
-        summary.imports.push(node.moduleSpecifier.text);
+        const specifier = node.moduleSpecifier.text;
+        summary.imports.push(specifier);
         // `export { a } from "./x"` re-exports just as `export * from "./x"` does; only the star
         // form was recorded, so a barrel file written with named re-exports looked like a leaf.
-        summary.reExports.push(node.moduleSpecifier.text);
-        if (node.exportClause && ts.isNamespaceExport(node.exportClause)) {
+        summary.reExports.push(specifier);
+        if (node.exportClause === undefined) {
+          reExportBindings.push({ specifier, kind: "star", typeOnly: node.isTypeOnly });
+        } else if (ts.isNamespaceExport(node.exportClause)) {
           summary.exports.push(node.exportClause.name.text);
+          reExportBindings.push({
+            specifier,
+            kind: "namespace",
+            alias: node.exportClause.name.text,
+            typeOnly: node.isTypeOnly,
+          });
+        } else {
+          reExportBindings.push({
+            specifier,
+            kind: "named",
+            typeOnly: node.isTypeOnly,
+            entries: node.exportClause.elements.map((element) => ({
+              imported: element.propertyName?.text ?? element.name.text,
+              exported: element.name.text,
+              ...(element.isTypeOnly ? { typeOnly: true } : {}),
+            })),
+          });
         }
       }
       if (node.exportClause && ts.isNamedExports(node.exportClause)) {
@@ -352,6 +469,16 @@ export function summarizeTypeScriptSource(
           if (ROUTE_HANDLER_NAMES.has(exported)) summary.routeHandlers.push(exported);
         }
       }
+      if (topLevel.has(node)) {
+        const clause = node.exportClause;
+        if (clause !== undefined && ts.isNamespaceExport(clause)) {
+          addSpan(clause.name.text, "export", true, node);
+        } else if (clause !== undefined && ts.isNamedExports(clause)) {
+          for (const element of clause.elements) addSpan(element.name.text, "export", true, node);
+        } else {
+          addSpan("*", "export", true, node);
+        }
+      }
     }
 
     if (
@@ -365,6 +492,7 @@ export function summarizeTypeScriptSource(
 
     if (ts.isExportAssignment(node)) {
       summary.exports.push("default");
+      if (topLevel.has(node)) addSpan("default", "export", true, node);
       // `export default () => <div />` is a component with no name to record, so it is recorded
       // as what it is exported as. Without this the anonymous form was the one React component
       // shape missing from `reactComponents`, while the named forms were all present.
@@ -373,6 +501,10 @@ export function summarizeTypeScriptSource(
 
     if (ts.isFunctionDeclaration(node)) {
       const exported = isExported(node);
+      if (topLevel.has(node)) {
+        addSpan(node.name?.text ?? "default", "function", exported || isDefault(node), node);
+        if (isDefault(node) && node.name !== undefined) addSpan("default", "function", true, node);
+      }
       if (node.name) {
         recordFunctionLike(node.name.text, exported, node);
         // `export default function Foo() {}` is reachable both as `Foo` and as
@@ -385,6 +517,10 @@ export function summarizeTypeScriptSource(
     }
 
     if (ts.isClassDeclaration(node)) {
+      if (topLevel.has(node)) {
+        addSpan(node.name?.text ?? "default", "class", isExported(node) || isDefault(node), node);
+        if (isDefault(node) && node.name !== undefined) addSpan("default", "class", true, node);
+      }
       if (node.name) {
         summary.classes.push(node.name.text);
         if (isExported(node)) summary.exports.push(node.name.text);
@@ -406,16 +542,19 @@ export function summarizeTypeScriptSource(
     if (ts.isInterfaceDeclaration(node)) {
       summary.interfaces.push(node.name.text);
       if (isExported(node)) summary.exports.push(node.name.text);
+      if (topLevel.has(node)) addSpan(node.name.text, "interface", isExported(node), node);
     }
 
     if (ts.isTypeAliasDeclaration(node)) {
       summary.types.push(node.name.text);
       if (isExported(node)) summary.exports.push(node.name.text);
+      if (topLevel.has(node)) addSpan(node.name.text, "type", isExported(node), node);
     }
 
     if (ts.isEnumDeclaration(node)) {
       summary.enums.push(node.name.text);
       if (isExported(node)) summary.exports.push(node.name.text);
+      if (topLevel.has(node)) addSpan(node.name.text, "enum", isExported(node), node);
     }
 
     if (ts.isVariableStatement(node)) {
@@ -423,6 +562,9 @@ export function summarizeTypeScriptSource(
       for (const declaration of node.declarationList.declarations) {
         const bound: string[] = [];
         bindingNames(declaration.name, bound);
+        if (topLevel.has(node)) {
+          for (const name of bound) addSpan(name, "variable", exported, node);
+        }
         for (const name of bound) {
           summary.variables.push(name);
           if (exported) {
@@ -450,7 +592,9 @@ export function summarizeTypeScriptSource(
       children.push(child);
     });
     for (let index = children.length - 1; index >= 0; index--) {
-      stack.push(children[index]);
+      const child = children[index];
+      parentByNode.set(child, node);
+      stack.push(child);
     }
   }
 
@@ -470,6 +614,67 @@ export function summarizeTypeScriptSource(
 
   const dedupeSorted = (values: string[]): string[] =>
     Array.from(new Set(values)).sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
+
+  const seenImports = new Set<string>();
+  const normalizedImportBindings: ImportBinding[] = [];
+  for (const binding of importBindings) {
+    const names = [...new Set(binding.importedNames)].sort((a, b) =>
+      a < b ? -1 : a > b ? 1 : 0
+    );
+    const key = binding.typeOnly + "\0" + binding.specifier + "\0" + names.join(",");
+    if (seenImports.has(key)) continue;
+    seenImports.add(key);
+    normalizedImportBindings.push({ ...binding, importedNames: names });
+  }
+  normalizedImportBindings.sort((left, right) =>
+    left.specifier === right.specifier
+      ? Number(left.typeOnly) - Number(right.typeOnly) ||
+        left.importedNames.join(",").localeCompare(right.importedNames.join(","))
+      : left.specifier.localeCompare(right.specifier)
+  );
+  if (normalizedImportBindings.length > 0) summary.importBindings = normalizedImportBindings;
+
+  const seenReExports = new Set<string>();
+  const normalizedReExports: ReExportBinding[] = [];
+  for (const binding of reExportBindings) {
+    const entries = binding.entries ?? [];
+    const key =
+      binding.kind +
+      "\0" +
+      binding.specifier +
+      "\0" +
+      (binding.alias ?? "") +
+      "\0" +
+      entries.map((entry) => entry.imported + ":" + entry.exported + ":" + String(entry.typeOnly ?? false)).join(",");
+    if (seenReExports.has(key)) continue;
+    seenReExports.add(key);
+    normalizedReExports.push(binding);
+  }
+  normalizedReExports.sort((left, right) =>
+    left.specifier === right.specifier
+      ? left.kind.localeCompare(right.kind) ||
+        (left.alias ?? "").localeCompare(right.alias ?? "")
+      : left.specifier.localeCompare(right.specifier)
+  );
+  if (normalizedReExports.length > 0) summary.reExportBindings = normalizedReExports;
+
+  const seenSpans = new Set<string>();
+  const normalizedSpans: DeclarationSpan[] = [];
+  for (const span of declarationSpans) {
+    const key = span.name + "\0" + span.kind + "\0" + span.startLine + "\0" + span.endLine;
+    if (seenSpans.has(key)) continue;
+    seenSpans.add(key);
+    normalizedSpans.push(span);
+  }
+  normalizedSpans.sort((left, right) =>
+    left.startLine === right.startLine
+      ? left.endLine === right.endLine
+        ? left.name.localeCompare(right.name)
+        : left.endLine - right.endLine
+      : left.startLine - right.startLine
+  );
+  if (normalizedSpans.length > 0) summary.declarationSpans = normalizedSpans;
+  if (declarationSpansOmitted) summary.declarationSpansOmitted = true;
 
   summary.directives = dedupeSorted(summary.directives);
   summary.imports = dedupeSorted(summary.imports);

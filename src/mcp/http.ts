@@ -144,6 +144,9 @@ export function createMcpHttpHandler(options: McpHttpHandlerOptions): McpHttpHan
     createServer({
       cwd: options.cwd,
       log,
+      // Each server owns its cancellation map. A map shared by every HTTP and SSE session keyed
+      // only by the JSON-RPC id let one client's `id: 1` overwrite another's, and let either one
+      // cancel the other's in-flight tool call.
       ...(options.noConfig === true ? { noConfig: true } : {}),
     });
   const toolCount = buildTools().length;
@@ -649,7 +652,10 @@ export function createMcpHttpHandler(options: McpHttpHandlerOptions): McpHttpHan
       try {
         url = new URL(request.url ?? "/", "http://localhost");
       } catch {
-        return false;
+        // A request target this process cannot parse is malformed, not an unknown path. The old
+        // `false` fell through to the mount's 405, which said the method was wrong.
+        send(response, 400, { error: "invalid request target" }, {});
+        return true;
       }
       if (url.pathname !== "/mcp" && url.pathname !== "/sse" && url.pathname !== "/messages") {
         return false;

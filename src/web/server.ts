@@ -9,6 +9,7 @@ import { analysisInWorker } from "../mcp/analysis-worker.js";
 import { auditSnapshot } from "../auditor/health.js";
 import { assertPublicHost, cloneRepository, makeCloneDirectory, parseRemoteSource } from "../remote/source.js";
 import { describeManifestShapeProblem } from "../validator/validate.js";
+import { sensitiveSnapshotProblem } from "../mcp/workspace.js";
 import { readConfinedBytes, readConfinedText } from "../security/confine.js";
 import type { Manifest } from "../types.js";
 import { writeZip } from "./zip.js";
@@ -200,7 +201,14 @@ export async function startWebServer(options: ServeOptions): Promise<ServeHandle
   };
 
   const server = http.createServer((request, response) => {
-    const url = new URL(request.url ?? "/", "http://localhost");
+    let url: URL;
+    try {
+      url = new URL(request.url ?? "/", "http://localhost");
+    } catch {
+      response.writeHead(400, { "content-type": "text/plain; charset=utf-8" });
+      response.end("invalid request URL");
+      return;
+    }
     // The shared MCP handler owns /mcp, /sse and /messages, including their auth, CORS and session
     // headers. Mount it before the browser API's token gate so an EventSource-style client can
     // authenticate /sse with ?token= exactly as it can on `mcp --http`.
@@ -644,6 +652,13 @@ export async function startWebServer(options: ServeOptions): Promise<ServeHandle
         send(400, { error: "manifest.json is not a snapshot manifest: " + shapeProblem });
         return;
       }
+      // POST /api/generate refuses a sensitive config, but GET used to serve a snapshot the CLI
+      // had already built with --include-sensitive-files. Apply the same rule to both doors.
+      const sensitiveProblem = sensitiveSnapshotProblem(manifest as unknown as Manifest);
+      if (sensitiveProblem !== null) {
+        send(403, { error: sensitiveProblem });
+        return;
+      }
       const promptRead = readConfinedText(target, "PROMPT.md");
       const prompt = promptRead.ok
         ? promptRead.text.slice(0, MAX_PREVIEW)
@@ -691,6 +706,11 @@ export async function startWebServer(options: ServeOptions): Promise<ServeHandle
       const zipProblem = describeManifestShapeProblem(zipManifest);
       if (zipProblem !== null) {
         send(400, { error: "manifest.json is not a snapshot manifest: " + zipProblem });
+        return;
+      }
+      const sensitiveZipProblem = sensitiveSnapshotProblem(zipManifest);
+      if (sensitiveZipProblem !== null) {
+        send(403, { error: sensitiveZipProblem });
         return;
       }
       // Zip the files the manifest declares, not every regular file in the directory. Existence of

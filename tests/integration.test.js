@@ -1720,14 +1720,19 @@ test("skill --install writes the two registries, ignores them, and is idempotent
   const payload = JSON.parse(first.stdout);
   assert.deepEqual(
     payload.written.map((item) => item.target).sort(),
-    ["claude", "cursor"],
-    "only the two skill registries are targets"
+    ["agents", "claude", "cursor"],
+    "the three skill registries are targets"
   );
   assert.deepEqual(
     [...payload.gitignored].sort(),
-    [".claude/skills/codebase-snapshot/SKILL.md", ".cursor/rules/codebase-snapshot.mdc"],
+    [
+      ".agents/skills/codebase-snapshot/SKILL.md",
+      ".claude/skills/codebase-snapshot/SKILL.md",
+      ".cursor/rules/codebase-snapshot.mdc",
+    ],
     "what it creates is ignored, with forward slashes"
   );
+  assert.ok(fs.existsSync(path.join(dir, ".agents", "skills", "codebase-snapshot", "SKILL.md")));
   assert.ok(fs.existsSync(path.join(dir, ".claude", "skills", "codebase-snapshot", "SKILL.md")));
   assert.ok(fs.existsSync(path.join(dir, ".cursor", "rules", "codebase-snapshot.mdc")));
   assert.equal(
@@ -1780,7 +1785,6 @@ test("init's whole footprint is the config, package.json, .gitignore and the bri
 
 test("skill-only flags are rejected elsewhere, and --target is validated", () => {
   assert.equal(runCli(["skill", "--install", "--target", "nope"]).code, 2);
-  assert.equal(runCli(["skill", "--install", "--target", "agents"]).code, 2, "AGENTS.md was removed as a target");
   assert.equal(runCli(["generate", "--install"]).code, 2);
   assert.equal(runCli(["generate", "--target", "claude"]).code, 2);
 });

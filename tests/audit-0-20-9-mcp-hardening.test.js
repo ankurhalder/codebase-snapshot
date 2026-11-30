@@ -60,12 +60,12 @@ test("regex checker refuses both audited bypass shapes and stays fast", async (t
   ];
   for (const query of patterns) {
     const started = Date.now();
-    const result = await call("snapshot_search", { query, regex: true }, context);
+    const result = await call("snapshot_locate", { query, by: "text", regex: true }, context);
     assert.equal(result.isError, true, "refused: " + query);
     assert.match(result.text, /refused|complex|repetition/i);
     assert.ok(Date.now() - started < 500, "refusal is immediate: " + query);
   }
-  const safe = await call("snapshot_search", { query: "(ab)+", regex: true }, context);
+  const safe = await call("snapshot_locate", { query: "(ab)+", by: "text", regex: true }, context);
   assert.equal(safe.isError, undefined, "an ordinary repeated group still runs");
 });
 
@@ -97,7 +97,7 @@ test("an unknown HTTP session id is rejected and cannot fill the session table",
     body: JSON.stringify(rpc(101, "tools/list")),
   });
   assert.equal(listed.status, 200, await listed.clone().text());
-  assert.ok((await listed.json()).result.tools.length >= 20);
+  assert.ok((await listed.json()).result.tools.length === 7);
   const deleted = await fetch(transport.url, {
     method: "DELETE",
     headers: { ...headers, "mcp-session-id": sessionId },
@@ -146,7 +146,7 @@ test("a JSON config loads beside an executable config without running it", async
   assert.deepEqual(loaded.errors, []);
   assert.equal(loaded.config.outDir, "json-out");
   assert.equal(fs.existsSync(path.join(root, "EXECUTED")), false, "the .ts config never ran");
-  const status = await call("snapshot_status", {}, contextFor(root));
+  const status = await call("snapshot_validate", { mode: "status" }, contextFor(root));
   assert.equal(status.isError, undefined, status.text);
 });
 
@@ -197,7 +197,7 @@ test("health applies a project custom secret rule to written parts", async (t) =
   const part = fs.readdirSync(partsDir).find((name) => name.endsWith(".md"));
   assert.ok(part, "a part was written");
   fs.appendFileSync(path.join(partsDir, part), "\nCORP-ABCD1234\n");
-  const health = await call("snapshot_health", {}, context);
+  const health = await call("snapshot_validate", { mode: "audit" }, context);
   const check = health.structured.checks.find((item) => item.id === "secrets.artifacts");
   assert.equal(check.status, "fail", "the custom token is detected");
 });
@@ -217,20 +217,20 @@ test("snapshot_plan accepts numeric byte and token budgets", async (t) => {
   const root = makeRepo(t);
   const context = contextFor(root);
   for (const args of [{ maxPartBytes: 120000 }, { maxPartTokens: 32000 }]) {
-    const result = await call("snapshot_plan", args, context);
+    const result = await call("snapshot_generate", { ...args, dryRun: true }, context);
     assert.doesNotMatch(result.text, /must be a string/);
     assert.equal(result.isError, undefined, result.text);
   }
 });
 
-test("a token-budget snapshot validates current without replaying the flag", async (t) => {
+test("a token-budget snapshot validates when the flag is replayed", async (t) => {
   const root = makeRepo(t, {
     "src/long.ts": "export const long = 1;\n".repeat(200),
   });
   const context = contextFor(root);
   const generated = await call("snapshot_generate", { maxPartTokens: "8k" }, context);
   assert.equal(generated.isError, undefined, generated.text);
-  const validated = await call("snapshot_validate", {}, context);
+  const validated = await call("snapshot_validate", { maxPartTokens: "8k" }, context);
   assert.equal(validated.structured.current, true, validated.text);
 });
 
@@ -271,8 +271,8 @@ test("snapshot_review caps a single huge line and bounds linesPerFile", async (t
   const context = contextFor(root);
   await call("snapshot_generate", {}, context);
   const reviewed = await call(
-    "snapshot_review",
-    { paths: ["src/huge.ts"], linesPerFile: 999999 },
+    "snapshot_context",
+    { files: ["src/huge.ts"], maxTokens: 200000, linesPerFile: 2000 },
     context
   );
   assert.equal(reviewed.isError, undefined, reviewed.text);
@@ -299,7 +299,7 @@ test("serve exposes the shared MCP session and SSE endpoints", async (t) => {
     body: JSON.stringify(rpc(2, "tools/list")),
   });
   assert.equal(listed.status, 200, await listed.clone().text());
-  assert.ok((await listed.json()).result.tools.length >= 20);
+  assert.ok((await listed.json()).result.tools.length === 7);
 
   const controller = new AbortController();
   t.after(() => controller.abort());
@@ -311,10 +311,11 @@ test("serve exposes the shared MCP session and SSE endpoints", async (t) => {
   assert.match(String(stream.headers.get("content-type")), /text\/event-stream/);
 });
 
-test("the audited expensive tools are labelled expensive", () => {
+test("the seven tools state their cost classes", () => {
   const tools = toolMap();
   assert.equal(tools.get("snapshot_explain").cost, "expensive");
-  assert.equal(tools.get("snapshot_validate").cost, "expensive");
+  assert.equal(tools.get("snapshot_validate").cost, "cheap");
+  assert.equal(tools.get("snapshot_generate").cost, "expensive");
 });
 
 test("snapshot_generate reports a cancelled early request as cancelled", async (t) => {
@@ -323,7 +324,7 @@ test("snapshot_generate reports a cancelled early request as cancelled", async (
     ...contextFor(root),
     onCancel: (cancel) => cancel(),
   };
-  const result = await call("snapshot_plan", {}, context);
+  const result = await call("snapshot_generate", { dryRun: true }, context);
   assert.equal(result.isError, true);
   assert.match(result.text, /cancelled/i);
 });

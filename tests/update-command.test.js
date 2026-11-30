@@ -127,13 +127,12 @@ test("a forced check ignores a fresh cache", async () => {
   });
   assert.equal(fetched, "0.19.1", "force bypasses the cached value");
 
-  // And when the forced request fails, the cached answer is still better than nothing.
   const fallback = await resolveLatest({
     current: "0.19.1",
     cacheFile,
     force: true,
     fetchLatest: async () => null,
   });
-  assert.equal(fallback, "0.19.1", "the successful write from the previous call is the fallback");
+  assert.equal(fallback, null, "a forced check reports an unreachable registry instead of the cache");
   fs.rmSync(dir, { recursive: true, force: true });
 });

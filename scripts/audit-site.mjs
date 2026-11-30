@@ -21,6 +21,7 @@ import { findAnchorProblems } from "./check-site-links.mjs";
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
 const OUT = path.join(ROOT, "site");
+const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, "package.json"), "utf8"));
 
 /** Title and description windows: too short wastes the slot, too long is truncated. */
 const TITLE_MIN = 25;
@@ -55,6 +56,16 @@ if (!fs.existsSync(path.join(OUT, "index.html"))) {
 // domain cannot make the audit pass while the pages point somewhere else.
 const sitemap = read(path.join(OUT, "sitemap.xml"));
 const locs = [...sitemap.matchAll(/<loc>([^<]+)<\/loc>/g)].map((m) => m[1]);
+const sitemapLastmods = [...sitemap.matchAll(/<lastmod>([^<]+)<\/lastmod>/g)].map((m) => m[1]);
+if (sitemapLastmods.length !== locs.length) {
+  problems.push(`sitemap.xml: ${locs.length} URLs but ${sitemapLastmods.length} lastmod values`);
+}
+for (const lastmod of sitemapLastmods) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(lastmod)) problems.push(`sitemap.xml: invalid lastmod ${lastmod}`);
+  else if (lastmod > new Date().toISOString().slice(0, 10)) {
+    problems.push(`sitemap.xml: lastmod ${lastmod} is in the future`);
+  }
+}
 const siteRoot = locs.find((loc) => loc.endsWith("/"));
 if (!siteRoot) {
   console.error("audit-site: sitemap.xml has no site root entry.");
@@ -62,8 +73,14 @@ if (!siteRoot) {
 }
 const SITE = siteRoot.replace(/\/$/, "");
 
-const pages = fs.readdirSync(OUT).filter((name) => name.endsWith(".html"));
+for (const name of ["llms.txt", "llms-full.txt"]) {
+  if (!fs.existsSync(path.join(OUT, name))) fail(name, "missing from the site root");
+}
+
+const pages = fs.readdirSync(OUT).filter((name) => name.endsWith(".html") && name !== "404.html");
 const seenCanonicals = new Set();
+const seenTitles = new Map();
+const seenDescriptions = new Map();
 /** Every page's HTML, kept so the anchor rule can resolve cross-page fragments. */
 const pageHtml = new Map();
 
@@ -80,7 +97,18 @@ for (const file of pages.sort()) {
     if (title.length > TITLE_MAX) fail(file, `title is ${title.length} chars, over ${TITLE_MAX}`);
   }
 
+  if (title) {
+    const previous = seenTitles.get(title);
+    if (previous) fail(file, `title duplicates ${previous}: ${title}`);
+    seenTitles.set(title, file);
+  }
+
   const description = match(html, /<meta name="description" content="([^"]*)"/);
+  if (description) {
+    const previous = seenDescriptions.get(description);
+    if (previous) fail(file, `description duplicates ${previous}`);
+    seenDescriptions.set(description, file);
+  }
   if (!description) fail(file, "no meta description");
   else {
     if (description.length < DESC_MIN) {
@@ -149,10 +177,42 @@ for (const file of pages.sort()) {
       if (!JSON.stringify(parsed).includes("BreadcrumbList")) {
         fail(file, "JSON-LD has no BreadcrumbList");
       }
+      const pageNode = kinds.find((node) => typeof node.dateModified === "string");
+      if (pageNode === undefined) {
+        fail(file, "JSON-LD has no dated article or page node");
+      } else {
+        for (const field of ["datePublished", "dateModified"]) {
+          if (!/^\d{4}-\d{2}-\d{2}$/.test(String(pageNode[field] ?? ""))) {
+            fail(file, `JSON-LD ${field} is not a YYYY-MM-DD date`);
+          }
+        }
+        if (pageNode.author === undefined) fail(file, "JSON-LD page has no author");
+        if (pageNode.publisher === undefined) fail(file, "JSON-LD page has no publisher");
+        if (pageNode.mainEntityOfPage === undefined) fail(file, "JSON-LD page has no mainEntityOfPage");
+      }
+      if (file === "index.html") {
+        const app = kinds.find((node) => node["@type"] === "SoftwareApplication");
+        if (app === undefined) fail(file, "JSON-LD has no SoftwareApplication");
+        else {
+          if (app.softwareVersion !== pkg.version) {
+            fail(file, "SoftwareApplication softwareVersion is not the package version");
+          }
+          if (app.offers === undefined) fail(file, "SoftwareApplication has no offer");
+          if (!Array.isArray(app.sameAs) || app.sameAs.length < 3) fail(file, "SoftwareApplication has too few sameAs links");
+        }
+      }
     } catch (err) {
       fail(file, `JSON-LD does not parse: ${err.message}`);
     }
   }
+
+  const articleModified = match(html, /<meta property="article:modified_time" content="([^"]+)"/);
+  if (articleModified === null) fail(file, "no article:modified_time");
+  else if (!/^\d{4}-\d{2}-\d{2}T/.test(articleModified)) fail(file, "article:modified_time is not ISO 8601");
+  if (!has(html, /<time datetime="\d{4}-\d{2}-\d{2}">Updated /)) {
+    fail(file, "no visible last-updated date");
+  }
+  if (!has(html, /href="contents\.html"/)) fail(file, "no link to the documentation index");
 
   if (!has(html, /<html lang="[a-z-]+"/)) fail(file, "no lang on <html>");
   if (/<meta name="robots"[^>]*noindex/.test(html)) fail(file, "page is noindex");
@@ -167,12 +227,43 @@ for (const file of pages.sort()) {
 const anchors = findAnchorProblems(pageHtml);
 for (const problem of anchors.problems) problems.push(`anchors: ${problem}`);
 
+for (const [name, html] of pageHtml) {
+  for (const match of html.matchAll(/href="((?:\.\/)?llms(?:-full)?\.txt)"/g)) {
+    const target = path.join(OUT, match[1].replace(/^\.\//, ""));
+    if (!fs.existsSync(target)) fail(name, `llms link ${match[1]} does not exist at the site root`);
+  }
+}
+
 for (const loc of locs) {
   if (!seenCanonicals.has(loc)) fail("sitemap.xml", `lists ${loc}, which no page claims`);
 }
 
-for (const required of ["llms.txt", "llms-full.txt", "robots.txt", "sitemap.xml", ".nojekyll"]) {
+// The index is the one page every other page links to. If it does not link every page back,
+// the page is an orphan that a crawler can only find through the sitemap.
+const contentsHtml = read(path.join(OUT, "contents.html"));
+const contentsLinks = new Set(
+  [...contentsHtml.matchAll(/href="([a-z0-9-]+)\.html(?:#[^"]*)?"/g)].map((m) => m[1])
+);
+for (const file of pages) {
+  const slug = path.basename(file, ".html");
+  if (!contentsLinks.has(slug)) fail("contents.html", `does not link ${slug}.html`);
+}
+
+for (const required of [
+  "llms.txt",
+  "llms-full.txt",
+  "robots.txt",
+  "sitemap.xml",
+  "site.webmanifest",
+  "404.html",
+  ".nojekyll",
+]) {
   if (!fs.existsSync(path.join(OUT, required))) fail("-", `missing ${required}`);
+}
+
+const notFound = read(path.join(OUT, "404.html"));
+if (!/<meta name="robots" content="noindex/.test(notFound)) {
+  fail("404.html", "the not-found page is indexable");
 }
 
 const ogCount = pages.filter((file) =>

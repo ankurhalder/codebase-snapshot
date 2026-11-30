@@ -61,11 +61,12 @@ test("an unquoted shell or compose default-value interpolation is masked", () =>
     "deploy.sh",
     "the := form"
   );
-  assertMasked(
+  // `${VAR:?message}` is an error message, not a fallback value. The rule comment says the
+  // operator set omits `?` on purpose; masking the sentence hid what a user is meant to read.
+  assertUntouched(
     "env:\n  API_TOKEN: ${API_TOKEN:?A token is required}",
-    "A token is required",
     "workflow.yml",
-    "the :? form"
+    "the :? error-message form"
   );
 });
 

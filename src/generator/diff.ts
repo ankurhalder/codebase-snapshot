@@ -154,6 +154,52 @@ function diffSectionPaths(body: string): string[] {
   return [...paths];
 }
 
+export interface FilteredDiff {
+  text: string;
+  omittedSensitive: number;
+  omittedUnparseable: number;
+}
+
+export function filterAndRedactDiff(
+  raw: string,
+  secretRules: readonly SecretRule[],
+  options: { excluded?: (relativePath: string) => boolean } = {}
+): FilteredDiff {
+  const sections: string[] = [];
+  let omittedSensitive = 0;
+  let omittedUnparseable = 0;
+  const rawSections = raw.split(/(?=^diff --git )/m).filter((section) => section.length > 0);
+  for (const rawSection of rawSections) {
+    const paths = diffSectionPaths(rawSection);
+    if (paths.length === 0) {
+      omittedUnparseable += 1;
+      continue;
+    }
+    if (paths.some((path) => isSensitivePath(path) || options.excluded?.(path) === true)) {
+      omittedSensitive += 1;
+      continue;
+    }
+    const sourcePath = paths[0] ?? "reports/diff.md";
+    const diffLines = rawSection.split("\n");
+    const diffPrefixes = diffLines.map((line) => (/^[+\- ]/.test(line) ? line[0] : ""));
+    const logicalLines = diffLines.map((line, index) =>
+      diffPrefixes[index] === "" ? line : line.slice(1)
+    );
+    const logicalRedacted = scanAndRedactSecrets(
+      logicalLines.join("\n"),
+      secretRules,
+      sourcePath
+    ).redacted;
+    const logicalRedactedLines = logicalRedacted.split("\n");
+    sections.push(
+      logicalRedactedLines.length === diffLines.length
+        ? logicalRedactedLines.map((line, index) => diffPrefixes[index] + line).join("\n")
+        : scanAndRedactSecrets(rawSection, secretRules, sourcePath).redacted
+    );
+  }
+  return { text: sections.join("\n"), omittedSensitive, omittedUnparseable };
+}
+
 export function generateDiffReport(
   cwd: string,
   options: {

@@ -17,7 +17,8 @@
     "CHANGELOG.md",
     "tests/**",
     "seo-log.jsonl",
-    "llms.txt"
+    "llms.txt",
+    "SEO-ROADMAP.md"
   ],
   "discovery": "auto",
   "layersMode": "merge",

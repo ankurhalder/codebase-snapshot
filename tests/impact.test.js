@@ -159,8 +159,8 @@ test("impact refuses an ambiguous or empty change request", (t) => {
   assert.match(both.stderr, /not both/);
 
   const neither = run(["impact", "--cwd", repo, "--out-dir", out], repo);
-  assert.equal(neither.status, 2);
-  assert.match(neither.stderr, /needs --diff/);
+  assert.equal(neither.status, 1);
+  assert.match(neither.stderr, /git|HEAD|Could not read changed/);
 
   const absolute = run(
     ["impact", "--cwd", repo, "--out-dir", out, "--paths", path.join(repo, "src/lib/a.ts")],
@@ -170,15 +170,14 @@ test("impact refuses an ambiguous or empty change request", (t) => {
   assert.match(absolute.stderr, /repository-relative paths only/);
 });
 
-test("impact fails clearly when the snapshot has not been generated", (t) => {
-  const { repo, out } = fixture(t);
-  const result = run(
-    ["impact", "--cwd", repo, "--out-dir", out, "--paths", "src/lib/a.ts", "--format", "json"],
-    repo
-  );
-  assert.equal(result.status, 1);
+test("impact works without a snapshot and writes none", (t) => {
+  const { repo } = fixture(t);
+  const result = run(["impact", "--cwd", repo, "--paths", "src/lib/a.ts", "--format", "json"], repo);
+  assert.equal(result.status, 0, result.stderr);
   const payload = JSON.parse(result.stdout);
-  assert.match(payload.error.message, /Manifest not found/);
+  assert.equal(payload.trust.indexSource, "live-memory");
+  assert.equal(payload.affected[0].path, "src/use.ts");
+  assert.equal(fs.existsSync(path.join(repo, "snapshot")), false, "a read-only report creates no snapshot");
 });
 
 test("the MCP tool requires exactly one change source and returns the same report", async (t) => {
@@ -191,7 +190,7 @@ test("the MCP tool requires exactly one change source and returns the same repor
 
   const neither = await tool.handler({ root: repo, outDir: out }, context);
   assert.equal(neither.isError, true);
-  assert.match(neither.text, /Provide "paths" or "base"/);
+  assert.match(neither.text, /git|diff|paths/);
 
   const both = await tool.handler(
     { root: repo, outDir: out, paths: ["src/lib/a.ts"], base: "HEAD" },

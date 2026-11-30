@@ -18,6 +18,7 @@ export type CommandName =
   | "health"
   | "report"
   | "impact"
+  | "brief"
   | "init"
   | "setup"
   | "explain"
@@ -136,7 +137,7 @@ export const COMMAND_OPTION_SCOPE: Record<CommandName, readonly string[]> = {
   ],
   // The health audit resolves the config only to find the output directory; --strict decides the
   // exit code, and every other setting would be a promise the command does not keep.
-  health: ["cwd", "out-dir", "format", "strict", "all-members", "deep", "no-update-check", "help"],
+  health: ["cwd", "out-dir", "format", "strict", "all-members", "deep", "mode", "no-update-check", "help", "version"],
   // `impact` reads the existing manifest and the working tree. It deliberately takes no
   // generation settings: accepting one would imply the report regenerated or re-scoped the
   // snapshot, which it never does.
@@ -145,6 +146,34 @@ export const COMMAND_OPTION_SCOPE: Record<CommandName, readonly string[]> = {
     "paths",
     "depth",
     "max-results",
+    "no-cache",
+    "no-live",
+    "tests-paths",
+    "run",
+    "precise",
+    "include-imports",
+    "include-cycles",
+    "cwd",
+    "out-dir",
+    "no-config",
+    "format",
+    "mode",
+    "no-update-check",
+    "help",
+    "version",
+  ],
+  brief: [
+    "diff",
+    "paths",
+    "depth",
+    "max-results",
+    "max-tokens",
+    "lines-per-file",
+    "include-tests",
+    "copy",
+    "out",
+    "no-cache",
+    "no-live",
     "cwd",
     "out-dir",
     "no-config",
@@ -161,7 +190,7 @@ export const COMMAND_OPTION_SCOPE: Record<CommandName, readonly string[]> = {
   // `--discovery` was already rejected. Both the parser and `describe`'s `appliesTo` read this
   // list, so removing them narrows the two together.
   // It asks the registry, not the repository: no cwd, no out-dir, nothing a config could change.
-  update: ["format", "help"],
+  update: ["format", "mode", "help", "version"],
   report: [
     "cwd",
     "out-dir",
@@ -223,10 +252,10 @@ export const COMMAND_OPTION_SCOPE: Record<CommandName, readonly string[]> = {
     "help",
     "version",
   ],
-  skill: ["cwd", "format", "mode", "install", "target", "no-update-check", "help", "version"],
+  skill: ["cwd", "format", "mode", "install", "target", "with-mcp", "no-update-check", "help", "version"],
   // `mcp` reads the repository, so it takes --cwd. It has no --format: stdout carries JSON-RPC
   // messages, and there is no second shape to choose, so offering the flag would be a lie.
-  serve: ["port", "host", "token", "no-auth", "allow-private", "cwd", "no-update-check", "help"],
+  serve: ["port", "host", "token", "no-auth", "allow-private", "cwd", "mode", "no-update-check", "help", "version"],
   mcp: [
     "http",
     "port",
@@ -236,8 +265,10 @@ export const COMMAND_OPTION_SCOPE: Record<CommandName, readonly string[]> = {
     "allow-origin",
     "cwd",
     "no-config",
+    "mode",
     "no-update-check",
     "help",
+    "version",
   ],
   // (The mcp scope above replaced the old "cwd, mode, help, version" entry when --http landed.)
   // `setup` generates through the `generate` command, so every generation setting it can
@@ -284,6 +315,7 @@ const COMMAND_ORDER: readonly CommandName[] = [
   "health",
   "report",
   "impact",
+  "brief",
   "explain",
   "update",
   "init",

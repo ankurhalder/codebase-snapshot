@@ -76,7 +76,7 @@ test("0.20.10 F1: a parts junction outside the snapshot is refused", async (t) =
 
 test("0.20.10 F2: a config outDir outside the served root is refused", async (t) => {
   const dir = makeRepo(t, {}, { config: { outDir: "../outside/snapshot" } });
-  const outcome = await tool("snapshot_status").handler({}, contextFor(dir, false));
+  const outcome = await tool("snapshot_validate").handler({ mode: "status" }, contextFor(dir, false));
   assert.equal(outcome.isError, true);
   assert.match(outcome.text, /outDir/);
 });
@@ -92,7 +92,7 @@ test("0.20.10 F3: a WORKSPACE.json symlink does not leak host bytes", async (t) 
     t.skip("this filesystem does not allow creating symlinks");
     return;
   }
-  const outcome = await tool("snapshot_health").handler({ maxScanBytes: 1024 * 1024 }, contextFor(dir));
+  const outcome = await tool("snapshot_validate").handler({ mode: "audit" }, contextFor(dir));
   assert.doesNotMatch(outcome.text, /TOP_SECRET_VALUE/);
 });
 
@@ -107,7 +107,7 @@ test("0.20.10 F12: a signature.json symlink does not leak host bytes", async (t)
     t.skip("this filesystem does not allow creating symlinks");
     return;
   }
-  const outcome = await tool("snapshot_health").handler({ maxScanBytes: 1024 * 1024 }, contextFor(dir));
+  const outcome = await tool("snapshot_validate").handler({ mode: "audit" }, contextFor(dir));
   assert.doesNotMatch(outcome.text, /TOP_SECRET_SIGNATURE_BYTES/);
 });
 
@@ -115,7 +115,7 @@ test("0.20.10 F4: optional chains and backreferences are refused", async (t) => 
   const dir = makeRepo(t);
   generate(dir);
   for (const query of ["(.|.)?".repeat(30) + "\\0", "(.+)\\1{1,200}!"]) {
-    const outcome = await tool("snapshot_search").handler({ query, regex: true }, contextFor(dir));
+    const outcome = await tool("snapshot_locate").handler({ query, by: "text", regex: true }, contextFor(dir));
     assert.equal(outcome.isError, true, query);
   }
 });
@@ -175,7 +175,7 @@ test("0.20.10 F7: snapshot_answer caps the whole response", async (t) => {
     fs.writeFileSync(path.join(dir, "src", "large" + index + ".ts"), "export const v" + index + " = \"" + body + "\";\n");
   }
   generate(dir);
-  const outcome = await tool("snapshot_answer").handler({ question: "large", maxTokens: 200000, linesPerFile: 2000 }, contextFor(dir));
+  const outcome = await tool("snapshot_context").handler({ question: "large", maxTokens: 200000, linesPerFile: 2000 }, contextFor(dir));
   assert.ok(Buffer.byteLength(outcome.text, "utf8") <= 64 * 1024);
   assert.ok(Buffer.byteLength(JSON.stringify(outcome.structured), "utf8") < 64 * 1024);
 });
@@ -183,7 +183,7 @@ test("0.20.10 F7: snapshot_answer caps the whole response", async (t) => {
 test("0.20.10 F16: a partial health scan is a warning, not a pass", async (t) => {
   const dir = makeRepo(t);
   generate(dir);
-  const outcome = await tool("snapshot_health").handler({ maxScanBytes: 1024 }, contextFor(dir));
+  const outcome = await tool("snapshot_validate").handler({ mode: "audit", maxScanBytes: 1024 }, contextFor(dir));
   const checks = outcome.structured.checks;
   const artifacts = checks.find((check) => check.id === "secrets.artifacts");
   assert.notEqual(artifacts.status, "pass");
@@ -234,8 +234,9 @@ test("0.20.10 F35: an empty first line stays paginated", async (t) => {
   const dir = makeRepo(t, { "data.txt": "\n" + "x".repeat(70000) + "\nok\n" });
   generate(dir, { maxPartBytes: 300 * 1024, largeFileBytes: 300 * 1024 });
   const outcome = await tool("snapshot_read").handler({ path: "data.txt" }, contextFor(dir));
-  assert.equal(outcome.structured.pageable, true);
-  assert.equal(outcome.structured.nextFromLine, 2);
+  assert.equal(outcome.structured.pageable, false, "a line longer than one result cannot be paginated");
+  assert.equal(outcome.structured.nextFromLine, undefined);
+  assert.match(outcome.text, /longer than one result|Truncated/);
 });
 
 test("0.20.10 F25: init writes a JSON config the MCP server can open", async (t) => {
@@ -369,7 +370,7 @@ test("0.20.10 F17: an outside root is one refusal, not an existence oracle", asy
   ];
   const messages = [];
   for (const root of outside) {
-    const outcome = await tool("snapshot_status").handler({ root }, contextFor(dir));
+    const outcome = await tool("snapshot_validate").handler({ root, mode: "status" }, contextFor(dir));
     assert.equal(outcome.isError, true);
     messages.push(outcome.text);
   }

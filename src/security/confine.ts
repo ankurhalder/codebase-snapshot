@@ -106,6 +106,11 @@ function resolveConfined(
   return { ok: true, path: real, stats };
 }
 
+/** True when a regular file resolves inside `baseDir`; the file is never opened. */
+export function confinedFileExists(baseDir: string, relativePath: string): boolean {
+  return resolveConfined(baseDir, relativePath).ok;
+}
+
 /** Reads a confined file as bytes; used where the caller must hash the exact source bytes. */
 export function readConfinedBytes(
   baseDir: string,

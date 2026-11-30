@@ -10,7 +10,7 @@ walk — that the client sees.
 ## Start it
 
 ```bash
-npx -y codebase-snapshot@0.20.13 mcp
+npx -y codebase-snapshot@0.21.0 mcp
 ```
 
 The server serves the directory it was started in. `--cwd <path>` points it elsewhere, and that
@@ -25,7 +25,7 @@ Claude Desktop and Cursor:
   "mcpServers": {
     "codebase-snapshot": {
       "command": "npx",
-      "args": ["-y", "codebase-snapshot@0.20.13", "mcp", "--cwd", "/absolute/path/to/repo"]
+      "args": ["-y", "codebase-snapshot@0.21.0", "mcp", "--cwd", "/absolute/path/to/repo"]
     }
   }
 }
@@ -34,7 +34,7 @@ Claude Desktop and Cursor:
 Claude Code registers the same thing from a shell:
 
 ```bash
-claude mcp add codebase-snapshot -- npx -y codebase-snapshot@0.20.13 mcp --cwd /absolute/path/to/repo
+claude mcp add codebase-snapshot -- npx -y codebase-snapshot@0.21.0 mcp --cwd /absolute/path/to/repo
 ```
 
 On Windows, wrap the command as `cmd /c npx` with the same arguments — `npx` is a `.cmd` shim
@@ -43,7 +43,7 @@ there, and clients that spawn without a shell cannot execute it directly.
 ## Over HTTP, for clients that cannot spawn a process
 
 ```bash
-npx -y codebase-snapshot@0.20.13 mcp --http --port 4789
+npx -y codebase-snapshot@0.21.0 mcp --http --port 4789
 ```
 
 This is the Streamable HTTP shape: POST one JSON-RPC message to `/mcp` and read the JSON-RPC
@@ -110,58 +110,34 @@ into logs and is documented as such. A heartbeat every 15 s keeps the connection
 shutdown ends the streams rather than waiting on them. Request bodies are capped at 2 MB, the rate is
 capped at 60 requests per 10 seconds per address, and every response is one bounded JSON document.
 
-## The 27 tools
+## The 7 tools
 
 Each tool has an entry with a ready-to-send call in the [tool reference](tools.md).
 
-
 Every tool states its cost class in `tools/list` as `_meta["codebase-snapshot/cost"]`: `cheap`
-reads the manifest, `medium` reads one or a few parts, `expensive` reads the repository or writes.
-Two tools that answer the same question can differ by an order of magnitude, and a client choosing
-between them should not have to guess.
-
-Modern cacheable results — `server/discover`, `tools/list`, `prompts/list`, `resources/list`,
-`resources/read` and `resources/templates/list` — carry `ttlMs: 0` and
-`cacheScope: "private"`. The snapshot is private to the caller and a regeneration can replace any
-part of it between two reads, so a positive TTL would invite a client to serve stale bytes.
+reads the index, `medium` reads a few bounded bodies, `expensive` runs a compiler or writes.
 
 | Tool | Answers | Writes |
 | :-- | :-- | :-- |
-| `snapshot_status` | Is there a snapshot, when was it built, what does it cover? | no |
-| `snapshot_health` | Does the written snapshot match its manifest, carry any secret or host path, and cost what it claims? `maxScanBytes` bounds the text scan; `deep: true` replays every full body from the source. | no |
-| `snapshot_query` | Filter the index by layer, kind, path pattern or symbol | no |
-| `snapshot_answer` | Question to cited, line-numbered windows within a budget | no |
-| `snapshot_budget` | Planner output at several budgets: what raising the budget would add | no |
-| `snapshot_history` | The commits the snapshot was built from (reads `reports/log.md`) | no |
-| `snapshot_tests` | The tests that import a file (or every test and what it covers) | no |
-| `snapshot_workspace` | The members of a multi-repository workspace and the imports that cross between them | no |
-| `snapshot_entrypoints` | The files a reader should start from, manifests first | no |
-| `snapshot_neighbors` | Both import directions for one path | no |
-| `snapshot_routes` | Route handlers recorded by the summaries, with their files | no |
-| `snapshot_cycles` | Strongly connected components in the import graph | no |
-| `snapshot_stats` | Files by layer and kind, part sizes, token estimate, heaviest files | no |
-| `snapshot_search` | Case-insensitive text search across the emitted parts, bounded and redaction-safe | no |
-| `snapshot_review` | Currency, health and bounded bodies in one call, so a review can start | no |
-| `snapshot_symbol` | Where a function, class or constant is defined, with a window and a line number | no |
-| `snapshot_diff_context` | Bodies of the changed files plus the files that import them | no |
-| `snapshot_impact` | Changed files, transitive importers and candidate tests, with the evidence for each hop | no |
-| `snapshot_context` | One bounded context block from named files or symbols, read from the snapshot | no |
-| `snapshot_plan_for` | Given a question and a token budget, the smallest set of files that answer it, in reading order | no |
-| `snapshot_plan` | What would a generate at this budget include, and what would it leave out? | no |
-| `snapshot_generate` | Build it. Accepts `includeDiffs`, `includeLogs`, `tokenTree` and `stripComments`, so a client can ask for the opt-in reports the CLI has. | yes |
-| `snapshot_validate` | Is the context the agent was given still current? | no |
-| `snapshot_locate` | Which part holds this symbol, route or file? | no |
-| `snapshot_dependents` | What does this file import, and what imports it? | no |
-| `snapshot_read` | A window of one file, as the snapshot contains it. | no |
-| `snapshot_explain` | Why is this path not in the snapshot? | no |
+| `snapshot_impact` | What does this change reach? Symbol-pruned callers, routes, import cycles, candidate tests and optional snippets. Omitting `paths` and `base` compares the working tree with `HEAD`. | no |
+| `snapshot_context` | The minimum redacted, line-numbered context for a question, files or symbols inside a hard token budget. `planOnly` returns the reading plan. | no |
+| `snapshot_locate` | Paths, symbols, routes, entrypoints or bounded redacted text. Symbol mode can add compiler-resolved references. | no |
+| `snapshot_read` | A bounded, redacted line window of one file. Sensitive paths are never readable. | no |
+| `snapshot_validate` | `status` (presence, counts, fingerprint), `drift` (freshness), or `audit` (secret and integrity checks). Only drift claims `current`. | no |
+| `snapshot_explain` | Why is this path included, excluded, sensitive, ignored, binary or truncated? | no |
+| `snapshot_generate` | Write the snapshot, or preview it with `dryRun: true`. | yes |
 
-Twenty-six are declared `readOnlyHint`, which most clients use to run them without asking. Only
+Six tools are declared `readOnlyHint`, which most clients use to run them without asking. Only
 `snapshot_generate` writes.
 
-All 27 take `outDir`, so a snapshot generated into a directory other than the configured one is
-still reachable: pass the same value to the read side that you passed to `snapshot_generate`. Before
-that, only `snapshot_generate` honoured it and every other tool looked in the configured directory
-and reported "there is no snapshot manifest here".
+**Live by default.** Read-only tools reuse a current `manifest.json`, overlay changed and new files
+in memory when the tree has moved, or scan the confined working tree when no snapshot exists. They
+never write into the repository. Pass `"live": false` to require the persisted snapshot. Every
+structured response carries a `trust` envelope naming the index source, freshness, coverage,
+redaction count and any reason coverage is partial.
+
+All 7 take `outDir`, so a snapshot generated into a directory other than the configured one is
+still reachable: pass the same value to the read side that you passed to `snapshot_generate`.
 
 An `outDir` **tool argument** must resolve inside the repository the server serves: a prompt cannot
 drop a snapshot tree anywhere the process is able to write. The project's *configured* `outDir`
@@ -169,32 +145,25 @@ and `tmpDir` are confined the same way. If either escapes, the tool refuses and 
 to move the directory inside the served root, or start the server with `--cwd` at the parent
 repository.
 
-`snapshot_plan`, `snapshot_generate`, `snapshot_validate` and `snapshot_explain` also take the
-**scope and compression** switches `generate` accepts: `maxPartTokens`, `skeleton`, `sarif`,
-`changedSince`, `staged` and `withDependents`. They have to: `manifest.config.digest` covers those
-settings, so a snapshot generated with `--skeleton` was not merely un-inspectable over MCP, it was
-reported as configuration drift on every `snapshot_validate`. Pass the same switches you generated
-with, exactly as you would on the command line. The other tools do not take them, because
-none of them re-derives the configuration and a flag that changes nothing is the command-line form
-of a silent fallback.
+`snapshot_generate`, `snapshot_validate` and `snapshot_explain` also take the **scope and
+compression** switches `generate` accepts: `maxPartTokens`, `skeleton`, `sarif`, `changedSince`,
+`staged` and `withDependents`. `manifest.config.digest` covers those settings, so a snapshot
+generated with `--skeleton` must be validated with the same switch rather than reported as drift.
 
 `includeSensitiveFiles` is deliberately absent from every one of them. A prompt can ask for
 anything, and a tool that emits `.env` on request is a secret-exfiltration primitive with a
 friendly name.
 
 `snapshot_locate` is the one that makes the others usable: a twelve-part snapshot is hundreds of
-kilobytes, and asking "which part holds authentication?" is cheaper than reading all twelve. It
-searches the manifest's index — file paths, exported symbols, component names, routes, layers and
-kinds — and returns the part each match lives in.
+kilobytes, and asking "where is authentication?" is cheaper than reading all twelve. It searches
+the manifest's index and, for text mode, a bounded redacted body scan.
 
-`snapshot_read` is windowed on purpose. It defaults to 200 lines and reports `nextFromLine` when
-more remains, so an agent continues deliberately instead of pulling a whole part into a context
-window it has not budgeted. A single line longer than one result can carry is the exception: the
-page ends mid-line, `pageable` is `false` and `reason` says so, because advancing `fromLine` would
-silently skip the rest of that line.
+`snapshot_read` is windowed on purpose. It defaults to 200 lines and reports where more remains,
+so an agent continues deliberately instead of pulling a whole part into a context window it has
+not budgeted. A response never exceeds 64 KiB.
 
 At most four requests run at once. A fifth gets a JSON-RPC `overloaded` error (`-32001`) naming
-the limit instead of being queued silently or dropped, so a client can retry and `snapshot_status`
+the limit instead of being queued silently or dropped, so a client can retry and `snapshot_validate`
 stays responsive.
 
 ## Resources
@@ -222,7 +191,7 @@ publishes them separately as `reportResources`.
 A resource read is **all-or-nothing**. Above the 512 kB single-read limit the read fails with
 JSON-RPC error `-32000` (the implementation-defined server-error range) and
 `data: { uri, bytes, limit }`; the message says what to use instead — `snapshot_locate`,
-`snapshot_read` or `snapshot_status` for a manifest or part, the file on disk for a report, and
+`snapshot_read` or `snapshot_validate` for a manifest or part, the file on disk for a report, and
 the CLI for the contract or the skill. It never returns a truncated document: half a JSON manifest
 does not parse, and half a part is a fragment that looks complete. The rule applies to every
 resource — `snapshot://manifest`, each `snapshot://parts/{index}`, the report resources,
@@ -332,7 +301,7 @@ the same repository. The numbers below are measured, not estimated:
 | A synthetic tree | 3,000 | 7.5 s |
 
 They describe how long the *write* takes, not how long the server is deaf — which is the
-distinction a client's request timeout actually cares about. `snapshot_plan` produces the same
+distinction a client's request timeout actually cares about. `snapshot_generate` with `dryRun` produces the same
 numbers without writing anything.
 
 The worker re-reads the configuration and applies the same options this thread used, because a
@@ -350,7 +319,7 @@ to stderr. Check the client's server log — the first line says which directory
 version in the client arguments.
 
 **`Unknown resource` for a part.** Resources are computed from the manifest, so nothing but the
-static set exists before the first generate. Call `snapshot_status`, then `snapshot_generate`.
+static set exists before the first generate. Call `snapshot_validate` with `mode: "status"`, then `snapshot_generate`.
 
 **A resource read fails with `-32000`.** The resource is larger than the 512 kB single-read limit;
 it was refused rather than truncated. `data.uri`, `data.bytes` and `data.limit` say which resource
@@ -359,3 +328,10 @@ from the snapshot directory for the manifest or a report.
 
 **A file is missing from `snapshot_locate`.** It is excluded, and `snapshot_explain` will name the
 reason — an ignore rule, the preset, a sensitive-file pattern, or your own config.
+
+
+## See also
+
+- [MCP server for a codebase](mcp-server-for-codebase.md) — setup for Claude, Cursor and generic clients, the seven tools, security and limits.
+- [MCP tools](tools.md) — every schema and an example call.
+- [LLM codebase context](llm-codebase-context.md) — why a local server beats attaching a file for follow-up questions.

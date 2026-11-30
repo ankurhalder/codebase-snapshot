@@ -536,8 +536,8 @@ export function scanAndRedactSecrets(
           at = line.indexOf(marker, at + marker.length);
         }
       }
-      const insideMarker = (position: number): boolean =>
-        markerRanges.some(([start, end]) => position >= start && position < end);
+      const insideMarker = (start: number, end: number): boolean =>
+        markerRanges.some(([markerStart, markerEnd]) => start >= markerStart && end <= markerEnd);
 
       for (const { rule, pattern, valueGroup } of compiled) {
         pattern.lastIndex = 0;
@@ -559,7 +559,7 @@ export function scanAndRedactSecrets(
           // match the prefix of our own marker ("[REDACTED:"); that is not a new secret, and
           // masking it corrupts the marker. Ignore matches that begin inside a marker span, but
           // keep scanning a real value written beside one.
-          if (insideMarker(group ? group[0] : match.index)) continue;
+          if (insideMarker(group ? group[0] : match.index, group ? group[1] : match.index + match[0].length)) continue;
           if (isPlaceholderValue(candidate)) continue;
           // In a source file an unquoted right-hand side is an expression — an identifier, a member
           // access, a ternary branch, an object-literal property. Only text inside a string literal
@@ -577,10 +577,16 @@ export function scanAndRedactSecrets(
           // literal, and masking a prefix of the expansion swallowed the closing quote of the
           // string it lived in. Skipping it keeps the line parseable; the referenced value is not
           // in this file anyway.
+          // The colon-form branch of `credential-assignment-unquoted` is a lookbehind and has
+          // no capture group; its match *is* the value. Without this fallback the reference
+          // guard never ran for it, so `password: $DB_PASSWORD` was masked as a literal.
           if (
-            group &&
-            /^\$[({A-Za-z_]/.test(line.slice(group[0], group[1])) &&
-            (isAssignmentFile(filePath) || isUnquotedValue(line, group[0]))
+            isShellReferenceAt(
+              line,
+              group?.[0] ?? match.index,
+              group?.[1] ?? match.index + match[0].length,
+              filePath
+            )
           ) {
             continue;
           }
@@ -962,10 +968,18 @@ function redactDockerfileEnv(
     let combined = value.replace(/\\[ \t]*$/, "").trim();
     let cursor = index;
     let current = line;
+    // A previous pass may have masked every physical line of a continuation. That is the only
+    // case in which the marker is evidence of completed work; a marker on line one followed by a
+    // secret on line two is not.
+    // `value` still carries the first line's continuation backslash. Without stripping it, a
+    // re-scan of an already-masked multi-line instruction sees a non-marker value, re-records the
+    // finding, and turns every such Dockerfile into a false health failure.
+    let markerOnly = isMarkerLine(value.replace(/\\[ \t]*$/, ""));
     while (endsWithDockerContinuation(current) && cursor + 2 < segments.length) {
       cursor += 2;
       continuationLines.push(cursor);
       current = segments[cursor] ?? "";
+      if (!isMarkerLine(current.replace(/\\[ \t]*$/, ""))) markerOnly = false;
       combined += " " + current.replace(/\\[ \t]*$/, "").trim();
     }
     combined = combined.trim();
@@ -974,16 +988,12 @@ function redactDockerfileEnv(
     // a literal secret. Checking the combined continuation value keeps $RUNTIME_SECRET and
     // replace-me-with-real-key readable while masking the actual literal beside them.
     if (
-      value.includes(REDACTION_MARKER) ||
+      markerOnly ||
       isPlaceholderValue(combined) ||
       /^\$[({A-Za-z_]/.test(combined)
     ) {
       continue;
     }
-    // The audit re-scans emitted text with the same rules. Pass 2 already masked this line, so
-    // matching its own marker again is a false positive that turns every Dockerfile into a
-    // critical health failure. Placeholders and variable references are not secrets either.
-    if (isMarkerLine(value) || isPlaceholderValue(value) || /^\$[({A-Za-z_]/.test(value)) continue;
     const separator = match[5] ?? "";
     // `ENV KEY=value` and `ARG KEY=value` are the modern spelling. The generic rules skipped a
     // value containing `<` or `|`, which is a valid Docker value and a valid password.
@@ -1278,9 +1288,16 @@ const PLACEHOLDER_PATTERNS: readonly RegExp[] = [
   /^(?:example|sample)(?:[-_ ].*)?$/i,
 ];
 
-/** True when the text already carries a redaction marker and needs no second mask. */
+/**
+ * True when the text is *only* a redaction marker and needs no second mask.
+ *
+ * `includes` treated a marker followed by a real credential as already masked, which let a
+ * Dockerfile `ENV API_KEY [REDACTED...]SuperSecret` bypass the Dockerfile rule entirely. A
+ * marker is an exact value; anything appended to it is still untrusted text.
+ */
 function isMarkerLine(value: string): boolean {
-  return value.includes(REDACTION_MARKER) || value.includes(PEM_REDACTION_MARKER);
+  const trimmed = value.trim();
+  return trimmed === REDACTION_MARKER || trimmed === PEM_REDACTION_MARKER;
 }
 
 function isPlaceholderValue(value: string): boolean {
@@ -1387,18 +1404,6 @@ function tokenEnd(line: string, start: number): number {
 }
 
 /**
- * True when the matched value is **not** quoted, and therefore may be code rather than data.
- *
- * `dbPassword: "…"` is a literal in every file type. A bare `dbPassword: …` is a literal in
- * `.env`, YAML and compose — the formats the unquoted rules exist for — but an expression in
- * a source file. This only classifies the value; what to do about it is `isDeclaredBinding`.
- */
-function isUnquotedValue(line: string, start: number): boolean {
-  const before = start > 0 ? line[start - 1] : "";
-  return before !== '"' && before !== "'" && before !== "`";
-}
-
-/**
  * Keywords that introduce a binding. Everything after the separator is an initializer.
  *
  * `readonly`/`private`/`static` are included because a class field is a declaration too:
@@ -1431,6 +1436,204 @@ const DECLARATION_KEYWORDS =
 const ASSIGNMENT_FILE =
   /\.(?:sh|bash|zsh|ksh|fish|env|ya?ml|toml|ini|conf|cfg|properties|tf|tfvars|service)$/i;
 const ASSIGNMENT_BASENAME = /^(?:\.env(?:\.[^/]*)?|\.envrc|\.profile|\.bashrc|\.zshrc|\.bash_profile)$/i;
+
+const SHELL_FILE = /\.(?:sh|bash|zsh|ksh|fish|env)$/i;
+const SHELL_BASENAME = /^(?:\.env(?:\.|$)|.*rc$)/i;
+
+function isShellFile(filePath: string | undefined): boolean {
+  if (filePath === undefined) return false;
+  const normalised = filePath.replace(/\\/g, "/");
+  return SHELL_FILE.test(normalised) || SHELL_BASENAME.test(normalised.slice(normalised.lastIndexOf("/") + 1));
+}
+
+function isShellReference(value: string): boolean {
+  return /^\$(?:[A-Za-z_][A-Za-z0-9_]*|\{[^}]*\}|\([^)]*\))$/.test(value);
+}
+
+/**
+ * True when the matched value is **not** quoted, and therefore may be code rather than data.
+ *
+ * `dbPassword: "…"` is a literal in every file type. A bare `dbPassword: …` is a literal in
+ * `.env`, YAML and compose — the formats the unquoted rules exist for — but an expression in
+ * a source file. This only classifies the value; what to do about it is `isDeclaredBinding`.
+ */
+function isUnquotedValue(line: string, start: number): boolean {
+  const before = start > 0 ? line[start - 1] : "";
+  return before !== '"' && before !== "'" && before !== "`";
+}
+
+/**
+ * The shell quote state at `start`, scanning from the beginning of the line.
+ *
+ * The old check looked only at `line[start - 1]`, so `DB_PASSWORD='$ecret123'` looked unquoted
+ * whenever the `$` was the first character after the opening quote. Single quotes suppress
+ * expansion, so that value is a literal secret and must be masked.
+ */
+function shellQuoteAt(line: string, start: number): "'" | '"' | "`" | null {
+  let quote: "'" | '"' | "`" | null = null;
+  for (let index = 0; index < start; index += 1) {
+    const character = line[index];
+    if (quote === "'") {
+      if (character === "'") quote = null;
+      continue;
+    }
+    if (quote === '"') {
+      if (character === "\\") {
+        index += 1;
+        continue;
+      }
+      if (character === '"') quote = null;
+      continue;
+    }
+    if (quote === "`") {
+      if (character === "\\") {
+        index += 1;
+        continue;
+      }
+      if (character === "`") quote = null;
+      continue;
+    }
+    if (character === "\\") {
+      index += 1;
+      continue;
+    }
+    if (character === "'" || character === '"' || character === "`") quote = character;
+  }
+  return quote;
+}
+
+/** Skips a quoted run starting at the opening quote; returns the index after the closing quote. */
+function skipShellQuoted(line: string, start: number): number {
+  const quote = line[start];
+  let index = start + 1;
+  while (index < line.length) {
+    const character = line[index];
+    if (character === "\\") {
+      index += 2;
+      continue;
+    }
+    if (quote === '"' && character === "$" && (line[index + 1] === "{" || line[index + 1] === "(")) {
+      const nested = shellExpansionEnd(line, index);
+      index = nested ?? index + 1;
+      continue;
+    }
+    if (character === quote) return index + 1;
+    index += 1;
+  }
+  return line.length;
+}
+
+/** Index just past a balanced `$(…)`, with quotes and nested substitutions skipped. */
+function shellCommandEnd(line: string, start: number): number | null {
+  let depth = 1;
+  let index = start + 2;
+  while (index < line.length) {
+    const character = line[index];
+    if (character === "\\") {
+      index += 2;
+      continue;
+    }
+    if (character === "'" || character === '"' || character === "`") {
+      index = skipShellQuoted(line, index);
+      continue;
+    }
+    if (character === "(") {
+      depth += 1;
+    } else if (character === ")") {
+      depth -= 1;
+      if (depth === 0) return index + 1;
+    }
+    index += 1;
+  }
+  return null;
+}
+
+/** Index just past one `$VAR`, `${VAR…}` or `$(cmd)` expansion, or null if unterminated. */
+function shellExpansionEnd(line: string, start: number): number | null {
+  if (line[start] !== "$") return null;
+  const next = line[start + 1];
+  if (next === "(") return shellCommandEnd(line, start);
+  if (next === "{") {
+    let depth = 1;
+    let index = start + 2;
+    while (index < line.length) {
+      const character = line[index];
+      if (character === "\\") {
+        index += 2;
+        continue;
+      }
+      if (character === "'" || character === '"' || character === "`") {
+        index = skipShellQuoted(line, index);
+        continue;
+      }
+      if (character === "$" && line[index + 1] === "{") {
+        depth += 1;
+        index += 2;
+        continue;
+      }
+      if (character === "$" && line[index + 1] === "(") {
+        const commandEnd = shellCommandEnd(line, index);
+        if (commandEnd === null) return null;
+        index = commandEnd;
+        continue;
+      }
+      if (character === "}") {
+        depth -= 1;
+        index += 1;
+        if (depth === 0) return index;
+        continue;
+      }
+      index += 1;
+    }
+    return null;
+  }
+  const named = /^\$[A-Za-z_][A-Za-z0-9_]*/.exec(line.slice(start));
+  return named === null ? null : start + named[0].length;
+}
+
+/**
+ * True when the matched value is nothing but shell expansions (plus a trailing `;`, `)` or
+ * other shell punctuation that carries no literal). A value that begins with an expansion and
+ * continues with literal text — `"${PREFIX}hardcoded"`, `"$ENV-real"` — is mixed and must be
+ * masked: the old check only looked at the first character, so those hardcoded tails leaked.
+ */
+function isShellExpansionValue(line: string, start: number, end: number): boolean {
+  let index = start;
+  while (index < end) {
+    if (line[index] !== "$") break;
+    const expansionEnd = shellExpansionEnd(line, index);
+    if (expansionEnd === null) return false;
+    // The regex stopped inside a larger expansion (an internal quote truncated the value). That
+    // fragment is not a literal tail; masking it would cut the expansion in half.
+    if (expansionEnd > end) return true;
+    index = expansionEnd;
+  }
+  if (index === end) return true;
+  return /^[;&|)<>]+$/.test(line.slice(index, end));
+}
+
+function isShellReferenceAt(
+  line: string,
+  start: number,
+  end: number,
+  filePath: string | undefined
+): boolean {
+  const quote = shellQuoteAt(line, start);
+  if (isShellFile(filePath)) {
+    // A single-quoted value is a literal in shell scripts too. Every other `$...` in a shell
+    // file is an expansion, including `${VAR:-$(cmd "$OTHER")}` forms that the narrow
+    // `isShellReference` regex cannot parse. It has to be an expansion of the *whole* value:
+    // accepting any leading `$` left a literal tail after it in clear.
+    if (quote === "'") return false;
+    if (!/^\$[({A-Za-z_]/.test(line.slice(start))) return false;
+    return isShellExpansionValue(line, start, end);
+  }
+  // Outside a shell file, a quoted value is data; only an unquoted whole reference is an
+  // expression that should survive. A backtick means a JavaScript template literal, where a
+  // shell-style default such as `${PASSWORD:-hunter2}` is literal text and must be masked.
+  if (quote !== null) return false;
+  return isShellReference(line.slice(start, end));
+}
 
 function isAssignmentFile(filePath: string | undefined): boolean {
   if (filePath === undefined) return false;

@@ -1,13 +1,18 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
-import { importsOfFile } from "./ast/imports.js";
+import { importsOfFile, importsOfText } from "./ast/imports.js";
 import { classifyKind, classifyLayer, matchRule } from "./config.js";
 import { isSkeletonizable, skeletonizeTypeScript } from "./ast/skeleton.js";
 import { isCommentStrippable, stripComments } from "./generator/comments.js";
 import { countLines, truncatePreview } from "./partitioner/preview.js";
 import { collectFiles, findSecretInPath } from "./scanner/files.js";
 import { readStagedBlob, resolveChangedScope } from "./scanner/changed.js";
-import { buildImportResolver, importsChangedFile, tsconfigPathsFor } from "./scanner/dependents.js";
+import {
+  buildImportResolver,
+  importsChangedFile,
+  tsconfigFromWorkspace,
+  workspaceResolutionFor,
+} from "./scanner/dependents.js";
 import {
   BINARY_SCAN_BYTES,
   decodeText,
@@ -270,12 +275,19 @@ export function explainPath(config: ResolvedSnapshotConfig, target: string): Exp
         // for exactly the files the snapshot contains, so the two accounts of one run disagreed.
         // The hop is answered from this file alone: the question is whether *it* imports
         // something that changed, which needs its own imports and nothing else's.
+        const workspace = workspaceResolutionFor(config.cwd, collection.files);
+        const imports =
+          stagedBlob !== null
+            ? importsOfText(relative, decodeText(stagedBlob).text)
+            : importsOfFile(relative, absolute);
         inScope = importsChangedFile(
           relative,
-          importsOfFile(relative, absolute),
+          imports,
           scope.paths,
           buildImportResolver(collection.files.map((file) => ({ relativePath: file })), {
-            tsconfig: tsconfigPathsFor(config.cwd),
+            tsconfig: tsconfigFromWorkspace(workspace),
+            workspace,
+            extraPaths: [...scope.paths],
           })
         );
       }

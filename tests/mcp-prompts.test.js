@@ -40,7 +40,7 @@ test("a required argument reaches the prompt text", () => {
 test("a missing optional argument still yields the base prompt", () => {
   const orient = prompts.get("orient");
   const text = orient.build({}).messages[0].content.text;
-  assert.match(text, /snapshot_status/);
+  assert.match(text, /snapshot_validate/);
   assert.doesNotMatch(text, /Focus for this pass/);
 });
 

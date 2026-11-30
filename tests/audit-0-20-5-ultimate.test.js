@@ -149,31 +149,31 @@ test("CF-05: snapshot_search refuses a catastrophic regex without running it", a
   const tools = new Map(buildTools().map((tool) => [tool.name, tool]));
   await tools.get("snapshot_generate").handler({}, contextFor(root));
   const started = Date.now();
-  const result = await tools.get("snapshot_search").handler(
-    { query: "(a+)+$", regex: true },
+  const result = await tools.get("snapshot_locate").handler(
+    { query: "(a+)+$", by: "text", regex: true },
     contextFor(root)
   );
   assert.equal(result.isError, true);
   assert.ok(Date.now() - started < 1000, "the refusal is immediate");
   assert.match(result.text, /refused|complex/i);
 
-  const optionalNested = await tools.get("snapshot_search").handler(
-    { query: "(a?)+$", regex: true },
+  const optionalNested = await tools.get("snapshot_locate").handler(
+    { query: "(a?)+$", by: "text", regex: true },
     contextFor(root)
   );
   assert.equal(optionalNested.isError, true);
 
   // Bounded outer repetition and flags inherited through nested groups were the two bypasses.
   for (const query of ["(.|.){1,40}ZZZZ", "((.|.))+ZZZZ", "(a{1,2}){1,30}ZZZZ", "((a?))+ZZZZ"]) {
-    const refused = await tools.get("snapshot_search").handler(
-      { query, regex: true },
+    const refused = await tools.get("snapshot_locate").handler(
+      { query, by: "text", regex: true },
       contextFor(root)
     );
     assert.equal(refused.isError, true, "must refuse: " + query);
     assert.match(refused.text, /refused|complex/i);
   }
-  const safe = await tools.get("snapshot_search").handler(
-    { query: "(ab)+", regex: true },
+  const safe = await tools.get("snapshot_locate").handler(
+    { query: "(ab)+", by: "text", regex: true },
     contextFor(root)
   );
   assert.equal(safe.isError, undefined, "an ordinary repeated group still runs");
@@ -265,7 +265,7 @@ test("CF-12: snapshot_symbol finds a call site in a later part", async (t) => {
   const tools = new Map(buildTools().map((tool) => [tool.name, tool]));
   const generated = await tools.get("snapshot_generate").handler({}, contextFor(root));
   assert.equal(generated.isError, undefined);
-  const found = await tools.get("snapshot_symbol").handler({ name: "target" }, contextFor(root));
+  const found = await tools.get("snapshot_locate").handler({ query: "target", by: "symbol", includeReferences: true }, contextFor(root));
   assert.equal(found.isError, undefined);
   assert.ok(
     found.structured.references.some((site) => site.path === "zzz-call.ts"),

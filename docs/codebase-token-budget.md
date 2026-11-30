@@ -16,17 +16,17 @@ This repository, measured rather than estimated:
 
 | | |
 | :--- | ---: |
-| TypeScript files under `src/` | 88 |
-| Lines | 28,992 |
-| Bytes | 1,191,949 |
-| **Estimated tokens** | **≈ 340,000** |
+| Included files | 221 |
+| Lines | ≈59,000 |
+| Source bytes | ≈2.5 MB |
+| **Estimated tokens** | **≈764,000** |
 
-That single number decides the whole conversation. 340k tokens does not fit in an 8k window, it
-does not fit a 200k window at all — it is the whole window and two thirds of another — and it fits
-in a 1M window with room for the question. Measured on 2026-11-17 with `git ls-files src` plus the
-tool's own `countLines`, over the files present that day. The count moves with every commit — the
-order of magnitude does not, which is what the number is for; run `codebase-snapshot report` on a
-snapshot of this repository to re-measure a checkout.
+That single number decides the whole conversation. 764k tokens does not fit in an 8k window, it
+does not fit a 200k window at all, and it is three quarters of a 1M window before the question is
+asked. Measured on 2026-11-30 at 0.21.0, from `snapshot/manifest.json`; the source-only part (116
+TypeScript files under `src/`) is smaller, and the documentation is the rest. The count moves with
+every commit — the order of magnitude does not, which is what the number is for; run
+`codebase-snapshot report` on a snapshot of this repository to re-measure a checkout.
 
 ## What the default part budget means
 
@@ -64,8 +64,8 @@ budget of any single part.
 
 ## When the repository does not fit
 
-It usually does not. 340k tokens is a small library; a real application is five to twenty times
-that. In order of preference:
+It usually does not. 763k tokens is a documentation-heavy repository; a real application is
+several times that, and a large monorepo more still. In order of preference:
 
 1. **Scope the run, not the budget.** `include`/`exclude` patterns, or the wizard's "only
    specific folders" option, cut more than any budget change. Packing the thing you are asking
@@ -100,3 +100,4 @@ intended to fill, the budget was not the problem — the selection was.
 - [Budgeting LLM context](how-to-context-budget.md) — choosing ceilings per layer
 - [Feeding a repo to an LLM](how-to-feed-a-repo-to-claude.md) — the end-to-end recipe
 - [Configuration](configuration.md) — `maxPartBytes`, `largeFileBytes`, `maxMonolithBytes`
+- [Glossary](glossary.md) — token, context window, byte budget and the other terms

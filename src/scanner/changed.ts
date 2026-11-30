@@ -90,7 +90,7 @@ export function readStagedBlob(cwd: string, relativePath: string): Buffer | null
  * is read by a CI job — is enough to supply one. A leading `-` is never a ref name (git refuses
  * to create one), so refusing it loses nothing.
  */
-function assertUsableRef(ref: string): void {
+export function assertUsableRef(ref: string): void {
   if (ref.startsWith("-")) {
     throw new Error(
       `--changed-since must be a git ref, not an option (received ${JSON.stringify(ref)}). ` +
@@ -107,6 +107,131 @@ function assertUsableRef(ref: string): void {
  * untracked files, which `git diff` never lists and which are exactly what a new feature
  * starts with. `--staged` is the index against `HEAD`. Both together are a union.
  */
+
+function hasHeadCommit(cwd: string): boolean {
+  try {
+    execFileSync("git", ["rev-parse", "--verify", "HEAD"], {
+      cwd,
+      stdio: ["ignore", "ignore", "ignore"],
+      maxBuffer: 1024 * 1024,
+    });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export function resolveDiffBase(cwd: string, ref: string): string | null {
+  assertUsableRef(ref);
+  if (!hasHeadCommit(cwd)) {
+    if (ref === "HEAD") return null;
+    try {
+      execFileSync("git", ["rev-parse", "--verify", `${ref}^{commit}`], {
+        cwd,
+        stdio: ["ignore", "ignore", "ignore"],
+        maxBuffer: 1024 * 1024,
+      });
+      return ref;
+    } catch (err) {
+      const stderr = (err as { stderr?: string }).stderr ?? "";
+      throw new Error(`Could not resolve git ref "${ref}": ${stderr.trim() || (err as Error).message}`);
+    }
+  }
+  if (ref === "HEAD") return "HEAD";
+  try {
+    const base = execFileSync("git", ["merge-base", ref, "HEAD"], {
+      cwd,
+      stdio: ["ignore", "pipe", "pipe"],
+      encoding: "utf8",
+      maxBuffer: 1024 * 1024,
+    }).trim();
+    if (base.length > 0) return base;
+  } catch {
+    try {
+      execFileSync("git", ["rev-parse", "--verify", `${ref}^{commit}`], {
+        cwd,
+        stdio: ["ignore", "ignore", "ignore"],
+        maxBuffer: 1024 * 1024,
+      });
+      return ref;
+    } catch (err) {
+      const stderr = (err as { stderr?: string }).stderr ?? "";
+      throw new Error(`Could not resolve git ref "${ref}": ${stderr.trim() || (err as Error).message}`);
+    }
+  }
+  return ref;
+}
+
+export function resolveDiffChangedLines(
+  cwd: string,
+  ref: string,
+  files?: readonly string[]
+): Map<string, Array<[number, number]>> {
+  const base = resolveDiffBase(cwd, ref);
+  if (base === null) return new Map();
+  const args = [
+    "-c", "core.quotepath=false",
+    "-c", "diff.noprefix=false",
+    "-c", "diff.mnemonicPrefix=false",
+    "-c", "core.fsmonitor=false",
+    "diff",
+    "-U0",
+    "--no-color",
+    "--no-ext-diff",
+    "--no-renames",
+    base,
+    ...(files === undefined || files.length === 0 ? [] : ["--", ...files]),
+  ];
+  let output: string;
+  try {
+    output = execFileSync("git", args, {
+      cwd,
+      stdio: ["ignore", "pipe", "pipe"],
+      encoding: "utf8",
+      maxBuffer: 64 * 1024 * 1024,
+    });
+  } catch (err) {
+    const stderr = (err as { stderr?: string }).stderr ?? "";
+    throw new Error(
+      "Could not read changed line ranges (git " +
+        args.join(" ") +
+        "): " +
+        (stderr.trim() || (err as Error).message)
+    );
+  }
+  const ranges = new Map<string, Array<[number, number]>>();
+  let current: string | null = null;
+  for (const line of output.split(/\r?\n/)) {
+    if (line.startsWith("+++ ")) {
+      const raw = line.slice(4);
+      if (raw === "/dev/null") {
+        current = null;
+        continue;
+      }
+      const withoutPrefix = raw.startsWith("b/") ? raw.slice(2) : raw;
+      const path = withoutPrefix.split("\t")[0];
+      current = path.length > 0 ? path : null;
+      if (current !== null && !ranges.has(current)) ranges.set(current, []);
+      continue;
+    }
+    if (current === null || !line.startsWith("@@ ")) continue;
+    const match = /^@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@/.exec(line);
+    if (match === null) continue;
+    const start = Number(match[1]);
+    const count = match[2] === undefined ? 1 : Number(match[2]);
+    const list = ranges.get(current) ?? [];
+    if (count === 0) list.push([Math.max(1, start), Math.max(1, start)]);
+    else list.push([start, start + count - 1]);
+    ranges.set(current, list);
+  }
+  for (const list of ranges.values()) {
+    list.sort((left, right) =>
+      left[0] === right[0] ? left[1] - right[1] : left[0] - right[0]
+    );
+  }
+  return ranges;
+}
+
 export function resolveChangedScope(cwd: string, request: ChangedScopeRequest): ChangedScope {
   const paths = new Set<string>();
   const stagedPaths = new Set<string>();
@@ -115,58 +240,70 @@ export function resolveChangedScope(cwd: string, request: ChangedScopeRequest): 
 
   if (request.changedSince !== undefined) {
     assertUsableRef(request.changedSince);
-    // The trailing `--` separates revisions from paths, so nothing after it can be read as one.
-    // `--relative` keeps the listing relative to the directory git runs in (the scan root), and
-    // no `--full-name` is passed: mixing the two bases produces paths that match nothing.
-    // Three dots, not two: `<ref>...HEAD` is the diff from the merge base, so a feature branch
-    // that forked a week ago does not inherit every commit `main` has taken since. Two dots
-    // compared the ref's tree with the branch tip and listed those unrelated files as changed.
-    for (const path of gitPaths(cwd, [
-      "diff",
-      "--name-only",
-      "-z",
-      "--relative",
-      `${request.changedSince}...HEAD`,
-      "--",
-    ])) {
-      paths.add(path);
+    if (request.changedSince === "HEAD" && !hasHeadCommit(cwd)) {
+      for (const path of gitPaths(cwd, ["ls-files", "--cached", "-z", "--"])) {
+        paths.add(path);
+      }
+      for (const path of gitPaths(cwd, ["ls-files", "--others", "--exclude-standard", "-z", "--"])) {
+        paths.add(path);
+      }
+      descriptions.push("changed since HEAD (unborn)");
+    } else {
+      let base: string | null;
+      try {
+        base = resolveDiffBase(cwd, request.changedSince);
+      } catch (error) {
+        throw new Error(
+          (error as Error).message +
+            " Run codebase-snapshot generate without --changed-since to scan everything."
+        );
+      }
+      if (base !== null) {
+        for (const path of gitPaths(cwd, [
+          "-c", "core.quotepath=false",
+          "-c", "diff.noprefix=false",
+          "-c", "diff.mnemonicPrefix=false",
+          "-c", "core.fsmonitor=false",
+          "diff",
+          "--name-only",
+          "-z",
+          "--relative",
+          "--no-renames",
+          base,
+          "--",
+        ])) {
+          paths.add(path);
+        }
+      }
+      for (const path of gitPaths(cwd, ["ls-files", "--others", "--exclude-standard", "-z", "--"])) {
+        paths.add(path);
+      }
+      descriptions.push(`changed since ${request.changedSince}`);
     }
-    // Reviews also cover what is not committed yet: the working tree against HEAD, which is the
-    // same set two dots produced for the ref when the ref *was* HEAD.
-    for (const path of gitPaths(cwd, [
-      "diff",
-      "--name-only",
-      "-z",
-      "--relative",
-      "HEAD",
-      "--",
-    ])) {
-      paths.add(path);
-    }
-    for (const path of gitPaths(cwd, ["ls-files", "--others", "--exclude-standard", "-z", "--"])) {
-      paths.add(path);
-    }
-    descriptions.push(`changed since ${request.changedSince}`);
   }
 
   if (request.staged === true) {
     for (const path of gitPaths(cwd, [
+      "-c", "core.quotepath=false",
       "diff",
       "--cached",
       "--name-only",
       "-z",
       "--relative",
+      "--no-renames",
       "--",
     ])) {
       paths.add(path);
       stagedPaths.add(path);
     }
     for (const path of gitPaths(cwd, [
+      "-c", "core.quotepath=false",
       "diff",
       "--cached",
       "--name-only",
       "-z",
       "--relative",
+      "--no-renames",
       "--diff-filter=D",
       "--",
     ])) {

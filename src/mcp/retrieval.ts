@@ -1,4 +1,6 @@
 import type { FileEntry, Manifest } from "../types.js";
+import type { ImportResolver } from "../scanner/dependents.js";
+import { buildImportResolver, resolveSpecifier, tsconfigFromWorkspace, workspaceResolutionFor } from "../scanner/dependents.js";
 
 /**
  * The retrieval planner: which files answer a question, within a budget.
@@ -46,13 +48,24 @@ function termsOf(question: string): string[] {
   return [...seen];
 }
 
-/** Names a file exports or defines, lowercased. */
 function symbolNames(file: FileEntry): string[] {
   const summary = file.summary;
   if (summary === undefined) return [];
   const names = new Set<string>();
   const record = summary as unknown as Record<string, unknown>;
-  for (const key of ["exports", "functions", "classes", "interfaces", "types", "enums", "variables"]) {
+  for (const key of [
+    "exports",
+    "functions",
+    "classes",
+    "interfaces",
+    "types",
+    "enums",
+    "variables",
+    "reactComponents",
+    "hooks",
+    "routeHandlers",
+    "headings",
+  ]) {
     const value = record[key];
     if (!Array.isArray(value)) continue;
     for (const item of value) {
@@ -74,51 +87,6 @@ function isTest(file: FileEntry): boolean {
   );
 }
 
-/** The files a specifier plausibly names, by suffix rather than by resolver. */
-function resolveImport(from: string, specifier: string, byPath: Map<string, FileEntry>): FileEntry | null {
-  if (!specifier.startsWith(".")) return null;
-  const base = from.includes("/") ? from.slice(0, from.lastIndexOf("/")) : "";
-  const joined = specifier.startsWith("/") ? specifier.slice(1) : base + "/" + specifier;
-  const parts: string[] = [];
-  for (const segment of joined.split("/")) {
-    if (segment === "" || segment === ".") continue;
-    if (segment === "..") parts.pop();
-    else parts.push(segment);
-  }
-  const path = parts.join("/");
-  // A TypeScript repository writes "./user.js" and means "./user.ts"; extension-less specifiers
-  // are common too. Both are tried before giving up, or the caller side of the graph is empty.
-  const withoutExtension = path.replace(/\.[cm]?[jt]sx?$/, "");
-  const candidates = [
-    path,
-    withoutExtension + ".ts",
-    withoutExtension + ".tsx",
-    withoutExtension + ".js",
-    withoutExtension + ".jsx",
-    withoutExtension + ".py",
-    withoutExtension + ".go",
-    withoutExtension + ".rs",
-    withoutExtension + "/index.ts",
-    path + ".ts",
-    path + ".tsx",
-    path + ".js",
-    path + ".jsx",
-    path + ".mjs",
-    path + ".cjs",
-    path + ".py",
-    path + ".go",
-    path + ".rs",
-    path + ".java",
-    path + "/index.ts",
-    path + "/index.js",
-  ];
-  for (const candidate of candidates) {
-    const found = byPath.get(candidate);
-    if (found !== undefined) return found;
-  }
-  return null;
-}
-
 interface Scored {
   file: FileEntry;
   score: number;
@@ -128,20 +96,35 @@ interface Scored {
 export function planForQuestion(
   manifest: Manifest,
   question: string,
-  options: { maxTokens?: number; includeTests?: boolean } = {}
+  options: { maxTokens?: number; includeTests?: boolean; cwd?: string; resolver?: ImportResolver } = {}
 ): PlanForResult {
   const budget = Math.max(500, options.maxTokens ?? 30000);
   const terms = termsOf(question);
   const byPath = new Map(manifest.files.map((file) => [file.relativePath, file]));
+  const workspace =
+    options.resolver === undefined && options.cwd !== undefined
+      ? workspaceResolutionFor(options.cwd, manifest.files)
+      : null;
+  const resolver =
+    options.resolver ??
+    buildImportResolver(manifest.files, {
+      ...(options.cwd === undefined
+        ? {}
+        : {
+            cwd: options.cwd,
+            tsconfig: tsconfigFromWorkspace(workspace),
+            workspace,
+          }),
+    });
   const importers = new Map<string, string[]>();
   const importsOf = new Map<string, string[]>();
   for (const entry of manifest.indexes.imports.byFile) {
     importsOf.set(entry.path, entry.imports);
     for (const specifier of entry.imports) {
-      const target = resolveImport(entry.path, specifier, byPath);
+      const target = resolveSpecifier(entry.path, specifier, resolver);
       if (target === null) continue;
-      const list = importers.get(target.relativePath);
-      if (list === undefined) importers.set(target.relativePath, [entry.path]);
+      const list = importers.get(target);
+      if (list === undefined) importers.set(target, [entry.path]);
       else list.push(entry.path);
     }
   }
@@ -270,8 +253,10 @@ export function planForQuestion(
   const seeded = [...chosen.values()].slice(0, 6);
   for (const seed of seeded) {
     for (const specifier of importsOf.get(seed.path) ?? []) {
-      const target = resolveImport(seed.path, specifier, byPath);
-      if (target === null || chosen.has(target.relativePath)) continue;
+      const targetPath = resolveSpecifier(seed.path, specifier, resolver);
+      if (targetPath === null) continue;
+      const target = byPath.get(targetPath);
+      if (target === undefined || chosen.has(target.relativePath)) continue;
       if (isTest(target) && !wantsTests) continue;
       if (!take(target, "imported by " + seed.path, "full")) {
         if (!take(target, "imported by " + seed.path, "head")) {

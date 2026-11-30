@@ -57,8 +57,11 @@ as it makes it.
 - [Commands](#commands)
   - [`generate`](#generate)
   - [`validate` / `check`](#validate--check)
+  - [`serve`](#serve)
+  - [`health`](#health)
   - [`report`](#report)
   - [`impact`](#impact)
+  - [`brief`](#brief)
   - [`setup`](#setup)
   - [`init`](#init)
   - [`explain <path>`](#explain-path)
@@ -66,6 +69,7 @@ as it makes it.
   - [`describe`](#describe)
   - [`update`](#update)
   - [`skill`](#skill)
+  - [`mcp`](#mcp)
 - [Options](#options)
 - [Exit codes](#exit-codes)
 - [Output streams](#output-streams)
@@ -99,7 +103,7 @@ Exit `0` when the snapshot passes its own integrity check, `1` when it does not.
 
 ```
 📸 Generating snapshot for: /path/to/repo
-   Branch: main (fallback) | Part budget: 300 KB | Generator: 0.20.14 (project dependency ^0.20.14)
+   Branch: main (fallback) | Part budget: 300 KB | Generator: 0.21.0 (project dependency ^0.21.0)
 
 ✅ Snapshot generated in 0.14s:
    - Tracked files: 121 included of 128 paths found — 7 skipped (default-ignore 5, binary 1, sensitive-file 1); every one is listed in snapshot/reports/audit.md
@@ -207,12 +211,13 @@ codebase-snapshot impact --diff main
 codebase-snapshot impact --paths src/lib/jwt.ts,src/routes/login.ts --format json
 ```
 
-Reads the existing `manifest.json`, resolves the change through the same import resolver the
-generator used, and reports the reverse-import closure (what imports the changed files, then what
-imports those) plus the tests that directly import a changed or affected file. Test files are kept
-out of `affected[]` and listed in `tests[]`, so the production blast radius is not inflated by
-every test that imports a barrel. It never rescans
-the repository and never rewrites the snapshot.
+Builds a live index from `manifest.json` when one is current, overlays changed and new files in
+memory when the working tree has moved, or scans the confined working tree when no snapshot exists.
+It resolves the change through the same import resolver the generator used and reports the
+reverse-import closure (what imports the changed files, then what imports those) plus the tests that
+directly import a changed or affected file. Test files are kept out of `affected[]` and listed in
+`tests[]`, so the production blast radius is not inflated by every test that imports a barrel. It
+never writes into the repository.
 
 Use exactly one source for the change:
 
@@ -228,11 +233,26 @@ resolve (bare packages and Node built-ins are not counted), and
 `warnings[]` says when the snapshot is dirty or the result was truncated. `--depth` (default 3,
 max 8) bounds the reverse walk; `--max-results` (default 200, max 1000) bounds `affected[]`.
 
-Exit `0` when the report was produced, `1` when the manifest is missing or unreadable, and `2` for
-a usage error. `--format json` writes the stable report object to stdout; text mode writes the
+Exit `0` when the report was produced, `1` when the live index cannot be built or an existing
+manifest is unreadable, and `2` for a usage error. `--format json` writes the stable report object to stdout; text mode writes the
 human report to stderr, like every other human-facing command.
 
 → [Impact reports](impact.md): the field contract, resolution rules and what the report does not claim.
+
+### `brief`
+
+```bash
+codebase-snapshot brief "how does authentication work?"
+codebase-snapshot brief --diff main --copy
+codebase-snapshot brief --paths src/router.ts --out notes/review.md --format pr-comment
+```
+
+Pack one redacted, bounded Markdown brief for a reviewer or a model. With a question it uses the
+planner; with `--diff` or `--paths` it uses the impact report. The diff hunks pass through the
+same redaction as every artifact, the trust envelope is stamped at the top, and every file that did
+not fit is named rather than dropped. `--copy` copies the result, `--out` writes it inside the
+repository, and `--format json` returns `{ markdown, usedTokens, files, omitted }` without
+printing the Markdown first.
 
 ### `setup`
 
@@ -259,7 +279,7 @@ The whole first run in one command, with defaults and no prompts. This is the sa
 🚀 Setup for: /path/to/repo
 ✅ Created snapshot.config.json (preset: nextjs)
    Added npm scripts: snapshot, snapshot:validate
-   Added devDependency: codebase-snapshot ^0.20.14
+   Added devDependency: codebase-snapshot ^0.21.0
    Added to .gitignore: /snapshot/, /snapshot.tmp/
 ⏳ Installing dependencies…
 ✅ Installed dependencies (npm install, 2.1s)
@@ -311,7 +331,7 @@ It also has three side effects on files you own, and it says so when it does the
 ```
 ✅ Created snapshot.config.json (preset: node-lib)
    Added npm scripts: snapshot, snapshot:validate
-   Added devDependency: codebase-snapshot ^0.20.14
+   Added devDependency: codebase-snapshot ^0.21.0
    Added to .gitignore: /snapshot/, /snapshot.tmp/
 ```
 
@@ -461,8 +481,8 @@ agent](agent.md).
 Ask the npm registry whether a newer release exists, and print the version it compared against:
 
 ```bash
-npx codebase-snapshot@0.20.13 update          # is this build current? print the answer
-npx codebase-snapshot@0.20.13 update --format json
+npx codebase-snapshot@0.21.0 update          # is this build current? print the answer
+npx codebase-snapshot@0.21.0 update --format json
 ```
 
 ```text
@@ -482,14 +502,17 @@ finds a release, an hour when it finds none, and five minutes after a failed req
 
 ```bash
 codebase-snapshot skill                     # print on stdout
-codebase-snapshot skill --install           # write both registries
+codebase-snapshot skill --install           # write all three registries
 codebase-snapshot skill --install --target claude
+codebase-snapshot skill --install --with-mcp
 ```
 
 Prints or installs the bundled agent skill. Installation writes
-`.claude/skills/codebase-snapshot/SKILL.md` and `.cursor/rules/codebase-snapshot.mdc`;
-`--target claude` or `--target cursor` limits it to one. Both are **registries keyed by
-skill name**, so the file cannot be mistaken for your own documentation.
+`.agents/skills/codebase-snapshot/SKILL.md`, `.claude/skills/codebase-snapshot/SKILL.md` and
+`.cursor/rules/codebase-snapshot.mdc`; `--target` limits it to one registry. All three are
+**registries keyed by skill name**, so the file cannot be mistaken for your own documentation.
+`--with-mcp` merges one `codebase-snapshot` entry into `.mcp.json` without removing other servers
+and keeps an existing different entry, with a note.
 
 It does not write `AGENTS.md`. That file is your project's agent contract — build commands,
 conventions, house rules — and a tool has no business editing it. If you want the skill
@@ -513,8 +536,8 @@ codebase-snapshot mcp                 # serve the current directory over stdio
 codebase-snapshot mcp --cwd <path>    # serve another repository
 ```
 
-Serves the repository to a Model Context Protocol client over stdio: 27 tools, `snapshot://`
-resources and seven prompts. Stdout carries JSON-RPC messages and nothing else; every note goes to
+Serves the repository to a Model Context Protocol client over stdio: 7 tools, `snapshot://`
+resources and seven prompts, with live reads by default. Stdout carries JSON-RPC messages and nothing else; every note goes to
 stderr. It speaks both protocol eras — the legacy `initialize` handshake and the stateless
 `2026-07-28` revision — and answers whichever the client starts with. With `--http`, modern
 requests carry `MCP-Protocol-Version`, `Mcp-Method` and (for named calls) `Mcp-Name`;
@@ -535,8 +558,8 @@ for the two install flags, and the init-and-setup flags list both commands.
 
 | Option | Type | Default | Applies to | Meaning |
 | :--- | :--- | :--- | :--- | :--- |
-| `--cwd <path>` | path | current directory | generate, validate, report, impact, explain, init, setup, skill, mcp | Repository to operate on. Must exist and be a directory. `diff` and `describe` take no `--cwd`; for `mcp` it chooses the one repository the server serves. |
-| `--out-dir <path>` | path | `snapshot` | generate, validate, report, impact, explain, init, setup | Where the snapshot is written or read. May be absolute. |
+| `--cwd <path>` | path | current directory | generate, validate, report, impact, brief, explain, init, setup, skill, mcp, health, serve | Repository to operate on. Must exist and be a directory. `diff` and `describe` take no `--cwd`; for `mcp` it chooses the one repository the server serves. |
+| `--out-dir <path>` | path | `snapshot` | generate, validate, report, impact, brief, explain, init, setup, health | Where the snapshot is written or read. May be absolute. |
 | `--max-part-bytes <n>` | size | `307200` (300 KB) | generate, validate, init, setup | Hard ceiling per markdown part. Accepts `120k`, `1.5mb`. Minimum 4096. |
 | `--max-part-tokens <n>` | size | unset | generate, validate, setup | A per-part ceiling in **tokens**, for a context window rather than a disk. Narrows `--max-part-bytes` to the equivalent byte count (`tokens × 4`); the smaller of the two ceilings always wins, and both are recorded in the manifest. Accepts `32k`. Minimum 1024 — below that it is a usage error, not a value quietly raised to the floor. The byte ceiling is what is enforced: `estimatedTokens` is an estimate, and a part whose estimate exceeds the token ceiling is named in a warning rather than silently accepted. |
 | `--large-file-bytes <n>` | size | the part budget (307200) | generate, validate, explain, setup | Above this, a file becomes a head/tail preview. It may not exceed `--max-part-bytes`: a file between the two could not fit a part. |
@@ -544,7 +567,7 @@ for the two install flags, and the init-and-setup flags list both commands.
 | `--brief <path>` | path | unset | generate, validate | The owner-written half of `PROMPT.md`: `Stakes`, `The system`, `What came before`, `The bar`, `Calibration`. Unknown headings are kept as Owner notes; measured headings cannot be redefined; the file is digested, so editing it is drift. |
 | `--remote <url>` | url | unset | generate | Fetch a repository instead of scanning the current directory. https only, public addresses only, shallow clone; the manifest records the URL and the commit. See [remote](remote.md). |
 | `--ref <branch>` | string | unset | generate | With `--remote`: the branch or tag to clone. |
-| `--allow-private` | flag | off | generate | With `--remote`: allow private addresses and `file:` URLs. Refused by default. |
+| `--allow-private` | flag | off | generate, serve | With `--remote`: allow private addresses and `file:` URLs. Refused by default. |
 | `--keep-clone` | flag | off | generate | With `--remote`: keep the temporary clone and print where it is. |
 | `--http` | flag | off | mcp | Serve MCP over HTTP (Streamable HTTP: POST a JSON-RPC message to `/mcp`) instead of stdio. Loopback by default; a bearer token is generated and printed unless `--token` or `--no-auth` is given. Health endpoint: `GET /healthz`. |
 | `--port <n>` | string | `4789` | mcp, serve | `mcp --http`: port to bind. `0` picks an ephemeral port and prints it. |
@@ -555,7 +578,7 @@ for the two install flags, and the init-and-setup flags list both commands.
 | `--all-members` | flag | off | health | Audit every snapshot a `--workspace` run wrote, not only the one at `outDir`. The combined score is the weakest member. |
 | `--deep` | flag | off | health | Replay every full body from the source bytes on disk and compare it with the part. The only allowed difference is a redaction marker. Off by default because it re-reads the repository. |
 | `--strict` | flag | off | health | `health` only: exit 2 when a critical check fails, and 1 when a warning is the only thing left. Without it a critical check exits 1 and warnings exit 0. |
-| `--mode <command>` | string | unset | generate, validate, report, impact, explain, init, setup, diff, describe, skill | Select the command when no command word is given. A command word and `--mode` must name the same command; a contradiction is a usage error (exit 2). |
+| `--mode <command>` | string | unset | generate, validate, report, impact, brief, explain, init, setup, diff, describe, skill, mcp, health, update, serve | Select the command when no command word is given. A command word and `--mode` must name the same command; a contradiction is a usage error (exit 2). |
 | `--no-update-check` | flag | off | all commands except `update` | Skip the check for a newer published version. Already skipped when stdout is not a terminal, in CI, in a JSON invocation, and in `mcp`, which makes no network requests. `update` exists to contact the registry, so it has no check to skip. |
 | `--prompt-task <task>` | string | `audit` | generate, validate | `audit`, `review` or `explain` — which job the brief is written for. Changes the opening section, not the standard. |
 | `--budget-tokens <n>` | count | unset | generate | Fit the snapshot into n tokens by selecting whole files (entry points, then the most-imported). Records a `budget` block; the rest are `not-selected`. See [budget](budget.md). |
@@ -569,23 +592,36 @@ for the two install flags, and the init-and-setup flags list both commands.
 | `--slice <question>` | string | unset | generate | Narrow the snapshot to what the retrieval planner picks for this question. Records a `slice` block and `skipped[]` reasons `not-selected`. See [slices](slice.md). |
 | `--slice-tokens <n>` | count | `30000` | generate | The token budget for `--slice`. |
 | `--delta <path>` | path | unset | generate | Narrow the snapshot to what changed since a base snapshot, plus the one-hop importers. Unchanged files are recorded in `delta.unchanged` and `skipped[]`. See [delta](delta.md). |
-| `--include-diffs` | flag | off | generate | Also write `reports/diff.md`: the unstaged and staged diff, with the commands, bounded to 200 KiB. Absent when the tree is clean; outside a git repository the run warns and writes nothing. |
-| `--include-logs <n>` | count | unset | generate | Also write `reports/log.md`: the last n commits (1–500), one line each; outside a git repository the run warns and writes nothing. |
-| `--token-tree` | flag | off | generate | Also write `reports/tokens.md`: per-file token estimates sorted by cost, with directory rollups. |
+| `--include-diffs` | flag | off | generate, validate | Also write `reports/diff.md`: the unstaged and staged diff, with the commands, bounded to 200 KiB. Absent when the tree is clean; outside a git repository the run warns and writes nothing. |
+| `--include-logs <n>` | count | unset | generate, validate | Also write `reports/log.md`: the last n commits (1–500), one line each; outside a git repository the run warns and writes nothing. |
+| `--token-tree` | flag | off | generate, validate | Also write `reports/tokens.md`: per-file token estimates sorted by cost, with directory rollups. |
 | `--max-parts <n>` | count | unset | generate, validate | **Experimental.** Grow the per-part budget until the snapshot has at most `n` parts, so the file count stays fixed as the code grows. The budget it settles on is recorded in `manifest.budgets.maxPartBytes` and may exceed `--max-part-bytes`; a warning says so. `0` is a usage error. |
 | `--attachment-slots <n>` | count | `10` | generate | Files the destination accepts in one message; `0` means no limit. `PROMPT.md` plans the delivery against it — which parts to attach, what to leave behind, and the `--max-part-bytes` value that would merge them. It changes no part and no file, so it is recorded in the manifest but is not part of the config digest. |
 | `--include-monolith` | flag | off | generate, validate, setup | Also write `full-codebase.json` and `full-codebase.md`. |
 | `--include-sensitive-files` | flag | off | generate, validate, explain, init, setup | Emit `.env`, `*.pem`, `.npmrc` and similar. Off by default; they are reported as skipped. |
 | `--skip-artifacts <names>` | list | unset | generate, validate, init, setup | Comma-separated artifacts to omit. |
 | `--only-artifacts <names>` | list | unset | generate, validate, init, setup | Write *only* these, and **turn on** any this names: a config with `artifacts: { audit: false }` still gets `reports/audit.md` from `--only-artifacts audit`, because "only these" is a statement about the whole selection rather than a suppression list. Cannot be combined with `--skip-artifacts`. |
-| `--format <text\|json>` | enum | `text` | generate, validate, report, impact, explain, init, setup, diff, describe, skill | `json` writes a pure JSON payload to stdout. Every command except `mcp` honours it — stdout there is the JSON-RPC protocol stream — and `describe` reports the same command list. |
+| `--format <text\|json\|markdown\|pr-comment>` | enum | `text` | generate, validate, report, impact, brief, explain, init, setup, diff, describe, skill, health, update | `json` writes a pure JSON payload to stdout. `impact` and `brief` also accept `markdown`; `pr-comment` renders the same brief with collapsible sections. Every command except `mcp` and `serve` honours `--format` — stdout there is the JSON-RPC protocol stream. |
 | `--sarif` | flag | off | generate, validate, setup | Also write `reports/audit.sarif`: the redaction findings as SARIF 2.1.0, for upload to GitHub Code Scanning. The artefact carries the path, the line and the rule — never the value. Works with `--skip-artifacts audit`, because a CI gate does not read markdown. Rule ids are fixed per rule name, so adding a custom rule never re-points an existing alert. |
 | `--skeleton` | flag | off | generate, validate, setup | Emit signatures instead of bodies: each function or method body becomes `{ /* ... */ }` in place, so formatting and comments around it are untouched. Covers `.ts`, `.tsx`, `.mts`, `.cts`, `.js`, `.jsx`, `.mjs` and `.cjs`; `.d.ts` files are left alone because they are already declarations. The summary still describes the whole file, and affected entries carry `inclusionMode: "signatures"`. `--include-monolith` still writes the whole body, so the monolith's `inclusionMode: "full"` stays true. |
 | `--changed-since <ref>` | git ref | unset | generate, validate, explain | Include only files changed since this ref, plus untracked ones. Every other file is recorded in `manifest.skipped[]` with reason `unchanged` and is never opened. `validate` re-resolves the scope: a skipped file that has changed since is reported as drift, and one that has not is left alone — and with `--with-dependents`, so is a file that now imports one that changed. `explain` answers with the same rule. A ref beginning with `-` is refused. |
-| `--diff <ref>` | git ref | unset | impact | Compare the working tree against this ref for the impact report. Includes committed, staged, unstaged and untracked changes relative to it. Mutually exclusive with `--paths`; a ref beginning with `-` is refused. |
-| `--paths <a,b>` | list | unset | impact | Comma-separated repository-relative paths to treat as the change. Absolute paths and `..` segments are refused. Mutually exclusive with `--diff`. |
-| `--depth <n>` | count | `3` | impact | Reverse-import hops to follow for the impact report. Minimum 1, maximum 8. |
-| `--max-results <n>` | count | `200` | impact | Maximum files in `affected[]`. Minimum 1, maximum 1000; a hit sets `truncated` and adds a warning. |
+| `--diff <ref>` | git ref | unset | impact, brief | Compare the working tree against this ref for the impact report or change brief. Includes committed, staged, unstaged and untracked changes relative to it. Mutually exclusive with `--paths`; a ref beginning with `-` is refused. |
+| `--paths <a,b>` | list | unset | impact, brief | Comma-separated repository-relative paths to treat as the change. Absolute paths and `..` segments are refused. Mutually exclusive with `--diff`. |
+| `--depth <n>` | count | `3` | impact, brief | Reverse-import hops to follow for the impact report or change brief. Minimum 1, maximum 8. |
+| `--max-results <n>` | count | `200` | impact, brief | Maximum files in `affected[]`. Minimum 1, maximum 1000; a hit sets `truncated` and adds a warning. |
+| `--no-cache` | flag | off | impact, brief | Bypass the optional OS live-index summary cache. No cache file is written, and nothing is ever written inside the repository. |
+| `--no-live` | flag | off | impact, brief | Require the generated snapshot instead of building or overlaying the live index. |
+| `--tests-paths` | flag | off | impact | Print candidate test paths, one per line, instead of the report. |
+| `--run` | flag | off | impact | Run the repository's own Vitest, Jest or `node --test` entry against the candidate tests. Uses `shell: false`; a build or test configuration change adds a full-suite warning. |
+| `--precise` | flag | off | impact | Add compiler-resolved symbol references to the report. Requires the live index. |
+| `--include-imports` | flag | off | impact | Add outgoing dependencies of every changed file. |
+| `--include-cycles` | flag | off | impact | Add import cycles in the impacted subgraph. |
+| `--copy` | flag | off | brief | Copy the finished brief to the platform clipboard. |
+| `--out <path>` | path | unset | brief | Write the brief to this repository-relative path. A path that resolves outside the repository is refused. |
+| `--max-tokens <n>` | count | `12000` | brief | Token budget for the assembled brief. |
+| `--lines-per-file <n>` | count | `80` | brief | Line window per file in the brief. |
+| `--include-tests` | flag | off | brief | Include candidate test files. |
+| `--with-mcp` | flag | off | skill | With `skill --install`, merge a `codebase-snapshot` server entry into `.mcp.json` without clobbering other servers. |
 | `--staged` | flag | off | generate, validate, explain | Include only files staged for the next commit. The bytes are read from the **index**, not the working tree, so a file with staged changes plus later unstaged edits is snapshotted at what `git commit` will write; a staged deletion is recorded in `manifest.skipped[]` with reason `deleted`. |
 | `--with-dependents` | flag | off | generate, validate, explain | With either of the two above, also include the files that import a changed one — a one-hop closure, not a transitive walk. Needs a scope; alone it is a usage error. |
 | `--install-hook` | flag | off | init, setup | Write `.git/hooks/pre-commit` so a commit is refused while the snapshot is out of date. The hook checks the `outDir` the config names, so it works for a project that does not use `snapshot/`. An existing hook is never replaced; the note says what to add to it instead. |
@@ -593,7 +629,7 @@ for the two install flags, and the init-and-setup flags list both commands.
 | `--watch` | flag | off | generate | Regenerate on every change until interrupted. Redaction and parsing are cached per file across runs in the same process, keyed on the content hash, so a one-file edit regenerates from that one file instead of from the whole repository. The cache is memory only and is dropped when the process exits. |
 | `--autopilot` | flag | off | generate | Set the project up without asking — config, `.gitignore`, npm scripts, devDependency, install — then generate. Never overwrites an existing config; refuses an empty directory (exit `1`); contradicts `--no-config` (exit `2`). |
 | `--no-install` | flag | off | setup, generate `--autopilot` | Skip the dependency install. Anywhere else it is a usage error, because it would change nothing. |
-| `--no-config` | flag | off | generate, validate, report, impact, explain, diff, mcp | Ignore every `snapshot.config.*` file and run on the built-in defaults. `diff` never loads a config anyway and accepts the flag for consistency; `mcp` uses it when a repository config cannot be read or should not be trusted. |
+| `--no-config` | flag | off | generate, validate, report, impact, brief, explain, diff, mcp | Ignore every `snapshot.config.*` file and run on the built-in defaults. `diff` never loads a config anyway and accepts the flag for consistency; `mcp` uses it when a repository config cannot be read or should not be trusted. |
 | `--discovery <mode>` | enum | `auto` | generate, validate, explain, setup | How files are found: `auto` lists through git when git works and refuses when a `.git` directory cannot be listed; `git` requires git; `walk` scans the tree and reads `.gitignore` files directly. The escape hatch for a broken `.git`. |
 | `--preset <name>` | name | detected | init, setup | Force a preset instead of detecting one. |
 | `--include <globs>` | list | unset | init, setup | Allow-list recorded in the generated config. |
@@ -601,7 +637,7 @@ for the two install flags, and the init-and-setup flags list both commands.
 | `--yes` | flag | off | init, setup | Never prompt; accept every default. |
 | `--force` | flag | off | init, setup | Replace an existing JSON-family config in place. An executable `.ts`/`.js`/`.mjs` config is refused, naming the file to remove. |
 | `--install` | flag | off | *skill only* | Write the skill into the repository instead of printing it. |
-| `--target <name>` | enum | `all` | *skill only* | `claude`, `cursor` or `all`. |
+| `--target <name>` | enum | `all` | *skill only* | `agents`, `claude`, `cursor` or `all`. |
 | `-h`, `--help` | flag | — | every command | Print usage. |
 | `-v`, `--version` | flag | — | every command | Print the version on stdout: a bare `v`-prefixed semver (for example `v1.2.3`), with no package name. |
 
@@ -639,15 +675,15 @@ same run. With `--mode`, the remaining positionals are that command's arguments,
 `--mode explain src/server.ts` and `--mode diff old-snapshot snapshot` work the same way the
 positional form does.
 
-It accepts the ten commands plus the `check` alias — the eleven names the error lists — and it is
+It accepts the fifteen commands plus the `check` alias — the sixteen names the error lists — and it is
 deliberately strict: asking for two different commands is an error rather than a silent winner.
 
 ```
 ❌ --mode validate contradicts the command "generate". Pass one or the other.
-❌ Unknown --mode "bogus". Expected one of: generate, validate, check, report, init, setup, explain, diff, describe, skill, mcp.
+❌ Unknown --mode "bogus". Expected one of: generate, validate, check, report, impact, brief, init, setup, explain, diff, describe, skill, mcp, health, update, serve.
 ```
 
-`describe` does list `--mode` in its option table (`appliesTo` names the ten canonical commands),
+`describe` does list `--mode` in its option table (`appliesTo` names every command that accepts it),
 but `--help` does not: the positional form is the documented one for people, and the flag exists
 for wrappers and for the contract.
 

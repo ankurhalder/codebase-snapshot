@@ -127,13 +127,13 @@ do not assume the repository is broken.
 
 ## Reviewing a change
 
-When the user asks what a change could affect, and a snapshot already exists, run
-\`npx ${PACKAGE_NAME}@latest impact --diff <ref> --format json\` instead of guessing from filenames.
-The report gives each changed path, the reverse-import chain with the exact specifier for every
-hop, and candidate tests. It is built from the snapshot, so it never sees a file the snapshot
-excluded, and it says when a changed path is missing or the result was truncated. Raise \`--depth\`
-(default 3) only when the user needs a wider blast radius; read the source before claiming a
-runtime break. For an agent with MCP, use \`snapshot_impact\` with \`base\` or \`paths\`.
+When the user asks what a change could affect, run
+\`npx ${PACKAGE_NAME}@latest impact --diff HEAD --format json\` (or omit \`--diff HEAD\`; \`HEAD\` is
+the default). It works without a generated snapshot by indexing the repository in memory and
+overlaying uncommitted edits, and accepts \`--paths\`, \`--tests-paths\`, \`--run\`, \`--precise\`,
+or \`--no-live\`. For a reviewer-ready summary with redacted diff hunks, run
+\`npx ${PACKAGE_NAME}@latest brief --diff HEAD\`. For an agent with MCP, use \`snapshot_impact\` with
+\`base\` or \`paths\`.
 
 ## Project types
 
@@ -168,11 +168,12 @@ any of this to get a good first snapshot.
 
 ## Making this available to other agents
 
-Run \`npx ${PACKAGE_NAME}@latest skill --install\`. It writes this skill into the two
-registries agent tools read by name — \`.claude/skills/${SKILL_NAME}/SKILL.md\` and
-\`.cursor/rules/${SKILL_NAME}.mdc\` — and appends exactly those files to \`.gitignore\`, so the
-install leaves nothing untracked. It is idempotent, and it refuses a target that resolves
-outside the repository, so a linked \`.claude/\` cannot be used to write elsewhere.
+Run \`npx ${PACKAGE_NAME}@latest skill --install\`. It writes this skill into the three
+registries agent tools read by name — \`.agents/skills/${SKILL_NAME}/SKILL.md\`,
+\`.claude/skills/${SKILL_NAME}/SKILL.md\` and \`.cursor/rules/${SKILL_NAME}.mdc\` — and appends
+exactly those files to \`.gitignore\`, so the install leaves nothing untracked. Pass \`--with-mcp\`
+to also merge a \`${PACKAGE_NAME}\` server entry into \`.mcp.json\`. It is idempotent, and it refuses
+a target that resolves outside the repository, so a linked \`.claude/\` cannot be used to write elsewhere.
 
 It never writes \`AGENTS.md\`. That file is the repository's own agent contract — build
 commands, conventions, house rules — and this tool has no business editing it. If you want
@@ -182,9 +183,9 @@ diff, and the commit, are then yours.
 ## When the client speaks MCP
 
 If the agent runs inside an MCP client, \`npx ${PACKAGE_NAME}@latest mcp\` serves this repository
-as 27 tools over stdio instead of shelling out. Its reads come from the snapshot rather than
-the working tree, so excluded files and redacted values never reach the context. Use
-\`snapshot_locate\` before \`snapshot_read\`, and \`snapshot_validate\` before trusting a snapshot
-from an earlier session.
+as 7 tools over stdio instead of shelling out. Reads are live by default, so uncommitted edits and
+new files are overlaid in memory; the snapshot is not required. Excluded files and redacted values
+never reach the context. Use \`snapshot_impact\` before editing, \`snapshot_locate\` before
+\`snapshot_read\`, and \`snapshot_validate\` before trusting context from an earlier session.
 `;
 }

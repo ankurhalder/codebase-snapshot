@@ -1325,12 +1325,21 @@ export function auditSnapshot(options: HealthOptions): HealthReport {
       // meta and summary lines, the file list) is scanned as the part. Removing the bodies from a
       // copy keeps that coverage — a path or summary is text too, and dropping it would trade one
       // false positive for a blind spot.
-      let headerText = text;
-      for (const section of parsePartSections(text)) {
+      const lines = text.split("\n");
+      const sections = parsePartSections(text);
+      for (const section of sections) {
         findingCount += scanAndRedactSecrets(section.body, rules, section.path).findings.length;
-        headerText = headerText.replace(section.body, "");
+        if (section.bodyStartLine !== undefined && section.bodyEndLine !== undefined) {
+          for (let line = section.bodyStartLine; line <= section.bodyEndLine; line += 1) {
+            lines[line - 1] = "";
+          }
+        }
       }
+      const headerText = lines.join("\n");
       findingCount += scanAndRedactSecrets(headerText, rules, relative).findings.length;
+      if ((options.secretRules ?? []).length > 0) {
+        findingCount += scanAndRedactSecrets(text, options.secretRules ?? [], relative).findings.length;
+      }
     } else {
       findingCount = scanAndRedactSecrets(text, rules, relative).findings.length;
     }

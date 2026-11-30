@@ -152,7 +152,7 @@ codebase-snapshot health --all-members --cwd /repo
 
 ## In the MCP server
 
-`snapshot_health` returns the same report as structured output, so an agent can call it before
+`snapshot_validate` with `mode: "audit"` returns the same report as structured output, so an agent can call it before
 trusting a snapshot it was handed. Pass `deep: true` for the source replay:
 
 ```json

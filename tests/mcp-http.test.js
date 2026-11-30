@@ -72,7 +72,7 @@ test("--no-auth serves only when the bind is loopback", async (t) => {
   });
   assert.equal(response.status, 200);
   const body = await response.json();
-  assert.ok(body.result.tools.length >= 10);
+  assert.ok(body.result.tools.length === 7);
 
   await assert.rejects(
     () => startHttpTransport({ cwd: root, host: "0.0.0.0", token: null, port: 0, log: () => {} }),
@@ -200,7 +200,7 @@ test("healthz reports the build that answers, without a token", async (t) => {
   assert.equal(body.ok, true);
   assert.equal(body.name, "codebase-snapshot");
   assert.match(body.version, /^\d+\.\d+\.\d+$/);
-  assert.ok(body.tools >= 20);
+  assert.ok(body.tools === 7);
   assert.equal(typeof body.uptimeSeconds, "number");
 });
 
@@ -260,7 +260,7 @@ test("/metrics counts every refusal and the rate limit it applies", async (t) =>
   assert.match(text, /snapshot_requests_rate_limited_total \d+\n/);
   const rateLimited = Number(/snapshot_requests_rate_limited_total (\d+)/.exec(text)[1]);
   assert.equal(rateLimited, limited, "the counter matches the 429 responses");
-  assert.match(text, /snapshot_tools 27\n/);
+  assert.match(text, /snapshot_tools 7\n/);
   assert.match(text, /snapshot_requests_by_method_total\{method="DELETE"\} 1\n/);
 });
 

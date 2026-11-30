@@ -22,7 +22,7 @@ codebase-snapshot health --all-members --out-dir context --strict
 codebase-snapshot validate --cwd api --out-dir ../context/api
 
 # 4. Serve the index to an agent
-codebase-snapshot mcp --cwd .        # snapshot_workspace reads context/WORKSPACE.json
+codebase-snapshot mcp --cwd .        # the server reads context/WORKSPACE.json for workspace context
 ```
 
 `health --all-members` fails the run when any member fails, so step 2 can gate a release the way a

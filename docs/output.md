@@ -96,9 +96,7 @@ examples from its own incidents. Each is marked as written by the project owner.
 - the delivery arithmetic below.
 
 Everything factual is rendered from the manifest and the repository, so the brief cannot describe
-a different run. It only names artifacts that were actually written: `--skip-artifacts
-parts,audit` produces a brief that does not tell a model to read parts, and says the per-file
-redaction detail is unavailable rather than pointing at a file that is not there.
+a different run.
 
 It also does the arithmetic of sending it. Hosted chats take a fixed number of files — 10 is the
 common cap — and every part is one file, so a 12-part snapshot cannot be delivered whole. The

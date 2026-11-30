@@ -1,0 +1,100 @@
+name: codebase-snapshot
+description: Verified impact, validation and SARIF evidence for a pull request, with no native binary.
+author: Ankur Halder
+branding:
+  icon: git-branch
+  color: blue
+inputs:
+  version:
+    description: Package version to run.
+    required: false
+    default: latest
+  command:
+    description: impact, validate or generate.
+    required: false
+    default: impact
+  base:
+    description: Git ref for impact.
+    required: false
+    default: origin/main
+  paths:
+    description: Comma-separated paths for impact.
+    required: false
+    default: ""
+  out-dir:
+    description: Snapshot directory for generate or validate.
+    required: false
+    default: snapshot
+  sarif:
+    description: Write reports/audit.sarif during generate.
+    required: false
+    default: "false"
+runs:
+  using: composite
+  steps:
+    - name: Show version
+      shell: bash
+      env:
+        INPUT_VERSION: ${{ inputs.version }}
+        INPUT_COMMAND: ${{ inputs.command }}
+      run: |
+        set -euo pipefail
+        if [[ ! "$INPUT_VERSION" =~ ^[A-Za-z0-9._+-]+$ ]]; then
+          echo "Invalid version input." >&2
+          exit 2
+        fi
+        case "$INPUT_COMMAND" in
+          impact|validate|generate) ;;
+          *) echo "Invalid command input: $INPUT_COMMAND" >&2; exit 2 ;;
+        esac
+        npx --yes "codebase-snapshot@$INPUT_VERSION" --version
+    - name: Impact
+      if: ${{ inputs.command == 'impact' }}
+      shell: bash
+      env:
+        INPUT_VERSION: ${{ inputs.version }}
+        INPUT_PATHS: ${{ inputs.paths }}
+        INPUT_BASE: ${{ inputs.base }}
+      run: |
+        set -euo pipefail
+        if [[ ! "$INPUT_VERSION" =~ ^[A-Za-z0-9._+-]+$ ]]; then
+          echo "Invalid version input." >&2
+          exit 2
+        fi
+        if [ -n "$INPUT_PATHS" ]; then
+          npx --yes "codebase-snapshot@$INPUT_VERSION" impact --paths="$INPUT_PATHS" --format markdown | tee -a "$GITHUB_STEP_SUMMARY"
+        else
+          npx --yes "codebase-snapshot@$INPUT_VERSION" impact --diff="$INPUT_BASE" --format markdown | tee -a "$GITHUB_STEP_SUMMARY"
+        fi
+    - name: Validate
+      if: ${{ inputs.command == 'validate' }}
+      shell: bash
+      env:
+        INPUT_VERSION: ${{ inputs.version }}
+        INPUT_OUT_DIR: ${{ inputs.out-dir }}
+      run: |
+        set -euo pipefail
+        if [[ ! "$INPUT_VERSION" =~ ^[A-Za-z0-9._+-]+$ ]]; then
+          echo "Invalid version input." >&2
+          exit 2
+        fi
+        {
+          echo "### Snapshot validation"
+          npx --yes "codebase-snapshot@$INPUT_VERSION" validate --out-dir="$INPUT_OUT_DIR" --format json
+        } >> "$GITHUB_STEP_SUMMARY"
+    - name: Generate
+      if: ${{ inputs.command == 'generate' }}
+      shell: bash
+      env:
+        INPUT_VERSION: ${{ inputs.version }}
+        INPUT_OUT_DIR: ${{ inputs.out-dir }}
+        INPUT_SARIF: ${{ inputs.sarif }}
+      run: |
+        set -euo pipefail
+        if [[ ! "$INPUT_VERSION" =~ ^[A-Za-z0-9._+-]+$ ]]; then
+          echo "Invalid version input." >&2
+          exit 2
+        fi
+        args=(generate "--out-dir=$INPUT_OUT_DIR" --format json)
+        if [ "$INPUT_SARIF" = "true" ]; then args+=(--sarif); fi
+        npx --yes "codebase-snapshot@$INPUT_VERSION" "${args[@]}"

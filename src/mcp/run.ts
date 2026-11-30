@@ -32,6 +32,8 @@ export interface ServerOptions {
   noConfig?: boolean;
   /** Where operational notes go. Never stdout, which carries protocol messages only. */
   log?: (line: string) => void;
+  /** Optional map for a caller that owns one server's request ids; the default is per server. */
+  cancellations?: Map<JsonRpcId, () => void>;
 }
 
 /** Builds a server with every capability this package implements. */
@@ -58,6 +60,7 @@ export function createServer(options: ServerOptions): McpServer {
     prompts: buildPrompts(),
     context,
     ...(options.notify === undefined ? {} : { notify: options.notify }),
+    ...(options.cancellations === undefined ? {} : { cancellations: options.cancellations }),
   });
 }
 

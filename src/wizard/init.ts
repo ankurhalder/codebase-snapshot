@@ -703,6 +703,11 @@ export async function runInit(options: InitOptions): Promise<InitResult> {
 
         if (sizeChoice !== "custom") {
           answers.maxPartBytes = sizeChoice;
+          if (options.largeFileBytes === undefined) {
+            const cap = parseByteSize(sizeChoice) ?? effectiveBudgetBytes;
+            const tokenCap = answers.maxPartTokens === null || answers.maxPartTokens === 0 ? cap : answers.maxPartTokens * 4;
+            answers.largeFileBytes = Math.min(effectiveBudgetBytes, cap, tokenCap);
+          }
           return;
         }
         try {
@@ -719,6 +724,11 @@ export async function runInit(options: InitOptions): Promise<InitResult> {
             allowBack: true,
           });
           answers.maxPartBytes = parseByteSize(raw) ?? answers.maxPartBytes;
+          if (options.largeFileBytes === undefined) {
+            const cap = parseByteSize(answers.maxPartBytes) ?? effectiveBudgetBytes;
+            const tokenCap = answers.maxPartTokens === null || answers.maxPartTokens === 0 ? cap : answers.maxPartTokens * 4;
+            answers.largeFileBytes = Math.min(effectiveBudgetBytes, cap, tokenCap);
+          }
           return;
         } catch (error) {
           if (error instanceof PromptBack) continue;

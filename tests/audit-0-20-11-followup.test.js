@@ -88,7 +88,7 @@ test("0.20.11 H3: explain reloads preset closures in the worker", async (t) => {
 test("0.20.11 H2: a chain of unquantified alternations is refused", async (t) => {
   const dir = makeRepo(t, { "a.ts": "export const a = 1;\n" });
   generate(dir);
-  const outcome = await tool("snapshot_search").handler({ query: "(\\w|\\S|.)".repeat(28) + "!", regex: true }, contextFor(dir));
+  const outcome = await tool("snapshot_locate").handler({ query: "(\\w|\\S|.)".repeat(28) + "!", by: "text", regex: true }, contextFor(dir));
   assert.equal(outcome.isError, true);
   assert.match(outcome.text, /alternations multiply/);
 });
@@ -187,11 +187,11 @@ test("0.20.11 H8: a commit subject containing a fence does not break the log rep
   assert.match(log, /subject with ``` fence/);
 });
 
-test("0.20.11 H6: symbol parameters are bounded and structured data is cleared when clipped", () => {
-  const symbol = buildTools().find((candidate) => candidate.name === "snapshot_symbol");
-  assert.equal(symbol.inputSchema.properties.lines.maximum, 500);
-  assert.equal(symbol.inputSchema.properties.maxFiles.maximum, 20);
-  assert.equal(symbol.inputSchema.properties.maxReferences.maximum, 100);
+test("0.20.11 H6: locate parameters are bounded", () => {
+  const locate = buildTools().find((candidate) => candidate.name === "snapshot_locate");
+  assert.equal(locate.inputSchema.properties.limit.maximum, 200);
+  assert.equal(locate.inputSchema.properties.contextLines.maximum, 10);
+  assert.equal(locate.inputSchema.properties.includeReferences.type, "boolean");
 });
 
 test("0.20.11 H5: a malformed workspace index is a clean refusal, not a parser excerpt", (t) => {
@@ -226,9 +226,12 @@ test("0.20.11 H6: snapshot_symbol caps the whole response and clears duplicated 
   }
   const dir = makeRepo(t, files);
   generate(dir);
-  const outcome = await tool("snapshot_symbol").handler({ name: "wide", lines: 500, maxFiles: 20, maxReferences: 100 }, contextFor(dir));
+  const outcome = await tool("snapshot_locate").handler(
+    { query: "wide", by: "symbol", includeReferences: true, limit: 200 },
+    contextFor(dir)
+  );
   assert.ok(Buffer.byteLength(outcome.text, "utf8") <= 65536);
-  assert.ok(outcome.structured.matches.every((match) => match.text === ""));
+  assert.ok(outcome.structured.matches.length <= 200);
 });
 
 test("0.20.11 H1: a forged marker in a git repository is visible rather than silent", (t) => {

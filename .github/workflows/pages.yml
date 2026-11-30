@@ -11,6 +11,7 @@ on:
       - "docs/**"
       - "llms.txt"
       - "scripts/build-site.mjs"
+      - "scripts/indexnow-key.mjs"
       - "package.json"
       - "package-lock.json"
       - ".github/workflows/pages.yml"
@@ -36,6 +37,10 @@ jobs:
       # `id-token: write`, so a moved tag is the one thing it must not trust.
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # The page dates and sitemap lastmod come from git history. A shallow checkout
+          # stamps every page with the deploy date and destroys that signal.
+          fetch-depth: 0
 
       - name: Set up Node.js
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
@@ -68,3 +73,16 @@ jobs:
       - id: deployment
         name: Deploy to GitHub Pages
         uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
+
+      # The sitemap is the source of truth for search engines. IndexNow is a best-effort
+      # recrawl ping for Bing, Yandex and the shared endpoint; a failure here must not
+      # turn a successful documentation deploy into a red workflow.
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Set up Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+      - name: Notify IndexNow
+        continue-on-error: true
+        run: node scripts/indexnow.mjs

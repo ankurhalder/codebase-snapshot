@@ -10,7 +10,7 @@ The package ships its own agent skill and a machine-readable contract. Do not gu
 ```bash
 npx codebase-snapshot describe --format json   # the full contract
 npx codebase-snapshot skill                   # the skill, on stdout
-npx codebase-snapshot skill --install         # into .claude/skills + .cursor/rules
+npx codebase-snapshot skill --install         # into .agents, .claude and .cursor
 ```
 
 Read [docs/agent.md](docs/agent.md) first. In short: `setup` — config, scripts, dependency, install
@@ -24,16 +24,17 @@ instead of generating with defaults nobody chose. That is deliberate (see rule 1
 you want — `generate`, `--autopilot`, or `init --yes` — rather than retrying the same command.
 
 `skill --install` deliberately does **not** write `AGENTS.md`. That file is a repository's own
-agent contract, and this tool has no business editing one — it installs into the two registries
+agent contract, and this tool has no business editing one — it installs into the three registries
 keyed by skill name, and gitignores what it creates. An agent file that wants the skill in it
 should paste the output of `skill`, so the commit belongs to that repository.
 
 The installable skill's canonical text lives in `src/agent/skill.ts` and is rendered by
 `codebase-snapshot skill` — do not hand-edit a generated copy.
 
-If the agent runs inside an MCP client, `npx codebase-snapshot mcp` serves the repository as 27
-tools over stdio instead of shelling out. Reads come from the snapshot rather than the working
-tree, so excluded and redacted content stays out of context. See [docs/mcp.md](docs/mcp.md).
+If the agent runs inside an MCP client, `npx codebase-snapshot mcp` serves the repository as 7
+tools over stdio instead of shelling out. Reads are live by default: uncommitted edits and new
+files are overlaid in memory, and a generated snapshot is optional. Excluded and redacted content
+stays out of context. See [docs/mcp.md](docs/mcp.md).
 
 ## Working in this repository
 
@@ -104,19 +105,20 @@ before it uploads — there is no separate CI matrix to wait for.
 
 ## Versions
 
-**The current line is `0.20.x`, with literal sub-bumps.** Every change ships as its own version —
-`0.20.12`, `0.20.13`, and so on. The number is not the promise; the changelog entry is. Never
-`1.0.0`. `sync-docs` keeps every marked surface at the same value, and `pack-check` fails when the
-lockfile disagrees.
+**The current line is `0.21.x`.** `0.21.0` is the breaking milestone that replaces the 27-tool MCP
+surface with seven focused tools and makes `impact` and `brief` usable without a prior `generate`.
+Every change ships as its own version — `0.21.0`, `0.21.1`, and so on. The number is not the
+promise; the changelog entry is. Never `1.0.0`. `sync-docs` keeps every marked surface at the same
+value, and `pack-check` fails when the lockfile disagrees.
 
 Tags are created for every version, and `main` carries every commit. **npm publication normally
 happens only at `x.y.0`** (`0.13.0`, `0.14.0`, …): the registry stays clean while the repository
 keeps a complete, buildable history. `publish-train.yml` exists for republishing a specific tag;
 it is not used for routine patches.
 
-**The 0.20 line is the deliberate exception**: it is patched in place at the maintainer's request,
-so `0.20.1`, `0.20.2`, … may be published and pinned. Do not extend that exception to another
-line, and do not go past `0.20` while it applies.
+The `0.20` line was the deliberate exception while it was current: it was patched in place at the
+maintainer's request and may still be published and pinned. `0.21.0` closes that patch line; do not
+extend the exception to another line without an explicit maintainer decision.
 
 `PUBLISHED` records the last published version the registry carries, and `sync-docs` pins every
 `npx codebase-snapshot@x.y.z` example to **that**, not to the version being built — a pin to an

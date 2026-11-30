@@ -156,6 +156,23 @@ function syncManifests() {
     stale.push("packages/create/package.json");
     if (!check) fs.writeFileSync(createPath, createAfter, "utf8");
   }
+
+  const serverPath = path.join(ROOT, "server.json");
+  if (!fs.existsSync(serverPath)) {
+    throw new Error("sync-docs: server.json is missing from the registry metadata.");
+  }
+  const serverBefore = fs.readFileSync(serverPath, "utf8");
+  const serverJson = JSON.parse(serverBefore);
+  serverJson.version = version;
+  if (Array.isArray(serverJson.packages) && serverJson.packages.length > 0) {
+    serverJson.packages[0].version = version;
+    serverJson.packages[0].identifier = pkg.name;
+  }
+  const serverAfter = JSON.stringify(serverJson, null, 2) + "\n";
+  if (serverAfter !== serverBefore) {
+    stale.push("server.json");
+    if (!check) fs.writeFileSync(serverPath, serverAfter, "utf8");
+  }
 }
 
 syncManifests();

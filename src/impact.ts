@@ -1,69 +1,70 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
-import { resolveChangedScope } from "./scanner/changed.js";
+import { resolveChangedScope, resolveDiffChangedLines } from "./scanner/changed.js";
 import {
   buildImportResolver,
   resolveSpecifier,
-  tsconfigPathsFor,
+  resolveSpecifierDetailed,
+  tsconfigFromWorkspace,
+  workspaceResolutionFor,
 } from "./scanner/dependents.js";
 import type { ImportResolver } from "./scanner/dependents.js";
-import type { Manifest } from "./types.js";
-
-/**
- * A verified change-impact report.
- *
- * This is deliberately built from the snapshot's manifest, not from a second scan or a new
- * graph database. The manifest already records every included file and every raw import
- * specifier; the import resolver already knows about tsconfig aliases and deleted tombstones.
- * Reusing those gives the report the same inclusion policy, redaction boundary and deterministic
- * path identity as the snapshot it describes.
- */
+import type { SymbolReference } from "./ast/ts-program.js";
+import { findSecretInPath } from "./scanner/files.js";
+import { escapeControls } from "./terminal.js";
+import type {
+  EdgeProvenance,
+  FileEntry,
+  ImportBinding,
+  Manifest,
+  ReExportBinding,
+  SourceSummary,
+  TrustEnvelope,
+} from "./types.js";
 
 export type ImpactBaseKind = "diff" | "paths";
+export type ImpactLevel =
+  | "direct-symbol"
+  | "file-import"
+  | "type-only"
+  | "reexport"
+  | "namespace-or-cjs";
 
 export interface ImpactBase {
   kind: ImpactBaseKind;
-  /** A git ref for `diff`, or `explicit` for a caller-supplied path list. */
   value: string;
 }
 
 export interface ImpactChangeRequest {
-  /** A git ref to compare the working tree against. */
   diff?: string;
-  /** Explicit repository-relative paths to treat as the change. */
   paths?: readonly string[];
 }
 
 export interface ImpactChanges {
   base: ImpactBase;
-  /** Sorted repository-relative POSIX paths. */
   paths: string[];
-  /** Human-readable provenance for the report. */
   detail: string;
 }
 
 export interface ImpactChangedFile {
   path: string;
   inSnapshot: boolean;
-  /** True when the path is absent from the working tree (a deletion, not merely an omission). */
   deleted: boolean;
-  /** Present when the path is absent from the snapshot: the skip reason, or why it is unknown. */
   reason?: string;
 }
 
 export interface ImpactAffectedFile {
   path: string;
-  /** One for a direct importer, two for its importer, and so on. */
   distance: number;
-  /** The file whose import led to this one. */
   via: string;
-  /** The raw specifier that produced the edge, so a reviewer can check it. */
   specifier: string;
+  confidence?: EdgeProvenance;
+  impactKind?: ImpactLevel;
+  matchedSymbols?: string[];
 }
 
 export interface ImpactTestFile {
   path: string;
-  /** Changed or affected files this test imports directly. */
   covers: string[];
   reason: "imports-changed" | "imports-affected";
 }
@@ -73,11 +74,15 @@ export interface ImpactUnresolvedImport {
   specifier: string;
 }
 
+export interface ImpactRoute {
+  path: string;
+  methods: string[];
+}
+
 export interface ImpactReport {
   schemaVersion: 1;
   base: ImpactBase;
   snapshot: {
-    /** Repository-relative label for the manifest, or its basename when it is outside the repo. */
     manifest: string;
     fingerprint: string;
     generatedAt: string;
@@ -87,7 +92,16 @@ export interface ImpactReport {
   affected: ImpactAffectedFile[];
   tests: ImpactTestFile[];
   unresolved: ImpactUnresolvedImport[];
-  /** True when the traversal or an output list hit its configured ceiling. */
+  routesAffected?: ImpactRoute[];
+  prunedByBarrel?: number;
+  cycles?: string[][];
+  imports?: Record<string, string[]>;
+  precise?: {
+    references: SymbolReference[];
+    coverage: "complete" | "partial";
+    reasons: string[];
+  };
+  trust: TrustEnvelope;
   truncated: boolean;
   limits: { depth: number; maxResults: number; affected: number };
   warnings: string[];
@@ -95,18 +109,18 @@ export interface ImpactReport {
 
 export interface ImpactInput {
   manifest: Manifest;
-  /** Repository root; used only to resolve tsconfig aliases and normalize the manifest label. */
   cwd: string;
   changes: ImpactChanges;
-  /** Repository-relative manifest path for display; absolute paths are never emitted. */
   manifestPath?: string;
-  /** Traversal ceiling. Defaults to 3; values outside 1-8 are clamped. */
   depth?: number;
-  /** Ceiling on affected files. Defaults to 200; values outside 1-1000 are clamped. */
   maxResults?: number;
+  symbols?: readonly string[];
+  changedLines?: ReadonlyMap<string, Array<[number, number]>>;
+  includeImports?: boolean;
+  includeCycles?: boolean;
+  trust?: TrustEnvelope;
 }
 
-/** Normalizes a caller-supplied path and rejects paths that can escape the repository. */
 function normalizeRequestedPath(raw: string): string {
   const trimmed = raw.trim();
   if (trimmed.length === 0) {
@@ -120,19 +134,14 @@ function normalizeRequestedPath(raw: string): string {
     normalized.split("/").includes("..")
   ) {
     throw new Error(
-      `--paths accepts repository-relative paths only; "${trimmed}" is absolute or escapes the repository.`
+      "--paths accepts repository-relative paths only; \"" +
+        trimmed +
+        "\" is absolute or escapes the repository."
     );
   }
   return normalized;
 }
 
-/**
- * Turns `--diff` or `--paths` into the change set the report describes.
- *
- * Both forms are explicit on purpose. A default of "everything uncommitted" would make an
- * accidental `impact` with no arguments look like a successful report about a change nobody
- * named, which is the wrong answer with a zero exit code.
- */
 export function resolveImpactChanges(cwd: string, request: ImpactChangeRequest): ImpactChanges {
   if (request.diff !== undefined && request.paths !== undefined) {
     throw new Error("impact accepts either --diff <ref> or --paths <path,...>, not both.");
@@ -152,25 +161,53 @@ export function resolveImpactChanges(cwd: string, request: ImpactChangeRequest):
       left.localeCompare(right)
     );
     if (paths.length === 0) throw new Error("--paths requires at least one path.");
-    return {
-      base: { kind: "paths", value: "explicit" },
-      paths,
-      detail: "explicit paths",
-    };
+    return { base: { kind: "paths", value: "explicit" }, paths, detail: "explicit paths" };
   }
   throw new Error("impact needs --diff <ref> or --paths <path,...>.");
 }
 
-/** The test-file rule used by `snapshot_tests`; kept in one place so the report cannot drift. */
 function isTestPath(filePath: string): boolean {
-  return (
-    /(^|\/)(tests?|__tests__|spec)\//.test(filePath) || /\.(test|spec)\.[a-z0-9]+$/i.test(filePath)
-  );
+  return /\.(test|spec)\.[a-z0-9]+$/i.test(filePath);
 }
 
-/** Whether a specifier names the repository rather than an installed package. */
-function isInternalSpecifier(specifier: string, resolver: ImportResolver): boolean {
-  if (specifier.startsWith(".") || specifier.startsWith("/")) return true;
+function isTestSupportPath(filePath: string): boolean {
+  return !isTestPath(filePath) && /(^|\/)(tests?|__tests__|spec)\//.test(filePath);
+}
+
+function summaryOf(file: FileEntry | undefined): SourceSummary | null {
+  if (file === undefined || file.summary === undefined) return null;
+  const record = file.summary as unknown as Record<string, unknown>;
+  if (!Array.isArray(record.imports) || !Array.isArray(record.exports)) return null;
+  return file.summary as SourceSummary;
+}
+
+function internalSpecifier(specifier: string, resolver: ImportResolver): boolean {
+  if (specifier.startsWith(".") || specifier.startsWith("#") || specifier.startsWith("/")) {
+    return true;
+  }
+  for (const entry of resolver.workspace?.packages ?? []) {
+    if (entry.name !== undefined && (specifier === entry.name || specifier.startsWith(entry.name + "/"))) {
+      return true;
+    }
+  }
+  for (const entry of resolver.workspace?.configs ?? []) {
+    for (const rule of entry.paths) {
+      const star = rule.pattern.indexOf("*");
+      if (star === -1) {
+        if (specifier === rule.pattern) return true;
+        continue;
+      }
+      const prefix = rule.pattern.slice(0, star);
+      const suffix = rule.pattern.slice(star + 1);
+      if (
+        specifier.length >= prefix.length + suffix.length &&
+        specifier.startsWith(prefix) &&
+        specifier.endsWith(suffix)
+      ) {
+        return true;
+      }
+    }
+  }
   const config = resolver.tsconfig;
   if (config === null) return false;
   for (const rule of config.paths) {
@@ -189,10 +226,7 @@ function isInternalSpecifier(specifier: string, resolver: ImportResolver): boole
       return true;
     }
   }
-  if (config.baseUrl !== null) {
-    return specifier === config.baseUrl || specifier.startsWith(config.baseUrl + "/");
-  }
-  return false;
+  return config.baseUrl !== null && (specifier === config.baseUrl || specifier.startsWith(config.baseUrl + "/"));
 }
 
 function manifestLabel(cwd: string, manifestPath: string | undefined): string {
@@ -203,18 +237,305 @@ function manifestLabel(cwd: string, manifestPath: string | undefined): string {
   return relative;
 }
 
-/**
- * Computes the report from a manifest that is already in memory.
- *
- * The traversal is reverse-only: a changed file's importers, then their importers. That is the
- * question a reviewer asks ("what could this break?"), and it keeps the report independent of
- * every unrelated import that happens to point away from the change.
- */
+function isPureBarrel(summary: SourceSummary, file: FileEntry): boolean {
+  if (summary.parseErrors !== undefined && summary.parseErrors > 0) return false;
+  if (summary.declarationSpansOmitted === true) return false;
+  const declarations = [
+    summary.functions,
+    summary.classes,
+    summary.interfaces,
+    summary.types,
+    summary.enums,
+    summary.variables,
+    summary.reactComponents,
+    summary.hooks,
+    summary.routeHandlers,
+  ];
+  if (declarations.some((items) => items.length > 0)) return false;
+  const spans = summary.declarationSpans ?? [];
+  if (spans.some((span) => span.kind !== "export")) return false;
+  if (file.inclusionMode !== "full") return false;
+  if ((summary.importBindings?.length ?? 0) > 0 && (summary.reExportBindings?.length ?? 0) === 0) {
+    return false;
+  }
+  return (summary.reExportBindings?.length ?? 0) > 0 || spans.length > 0;
+}
+
+interface EdgeMatch {
+  fired: true;
+  kind: ImpactLevel;
+  next: Set<string>;
+  matched: string[];
+  typeOnly: boolean;
+}
+
+function matchingImportBindings(
+  summary: SourceSummary,
+  specifier: string
+): ImportBinding[] {
+  return (summary.importBindings ?? []).filter((binding) => binding.specifier === specifier);
+}
+
+function matchingReExports(
+  summary: SourceSummary,
+  specifier: string
+): ReExportBinding[] {
+  return (summary.reExportBindings ?? []).filter((binding) => binding.specifier === specifier);
+}
+
+function matchEdge(
+  fromSummary: SourceSummary | null,
+  fromFile: FileEntry,
+  specifier: string,
+  incoming: ReadonlySet<string>
+): EdgeMatch | null {
+  if (incoming.has("*")) {
+    if (fromSummary !== null) {
+      // `incoming` is `*` whenever the caller changed a whole file, a file was deleted, or the
+      // edit fell outside a declaration span. That says nothing about *how* this file consumes
+      // the edge: a file whose only import is `import type` is a type-level dependent, and
+      // calling it a runtime `file-import` invented callers that cannot break at runtime.
+      const imports = matchingImportBindings(fromSummary, specifier);
+      const reExports = matchingReExports(fromSummary, specifier);
+      if (imports.length > 0 && reExports.length === 0 && imports.every((binding) => binding.typeOnly)) {
+        const names = new Set<string>();
+        for (const binding of imports) for (const name of binding.importedNames) names.add(name);
+        return {
+          fired: true,
+          kind: "type-only",
+          next: names,
+          matched: [...names].sort((left, right) => left.localeCompare(right)),
+          typeOnly: true,
+        };
+      }
+      const named = reExports.filter(
+        (binding) => binding.kind !== "star" && binding.kind !== "namespace"
+      );
+      if (named.length > 0) {
+        const next = new Set<string>();
+        for (const binding of named) {
+          for (const entry of binding.entries ?? []) next.add(entry.exported);
+        }
+        if (next.size > 0) {
+          return {
+            fired: true,
+            kind: "reexport",
+            next,
+            matched: [...next].sort((left, right) => left.localeCompare(right)),
+            typeOnly: named.every((binding) => binding.typeOnly),
+          };
+        }
+      }
+    }
+    return {
+      fired: true,
+      kind: "file-import",
+      next: new Set(["*"]),
+      matched: ["*"],
+      typeOnly: false,
+    };
+  }
+  if (fromSummary === null) {
+    return {
+      fired: true,
+      kind: "file-import",
+      next: new Set(["*"]),
+      matched: ["*"],
+      typeOnly: false,
+    };
+  }
+  const imports = matchingImportBindings(fromSummary, specifier);
+  const reExports = matchingReExports(fromSummary, specifier);
+  if (imports.length === 0 && reExports.length === 0) {
+    return {
+      fired: true,
+      kind: "file-import",
+      next: new Set(["*"]),
+      matched: ["*"],
+      typeOnly: false,
+    };
+  }
+
+  const matched = new Set<string>();
+  let direct = false;
+  let directTypeOnly = true;
+  for (const binding of imports) {
+    for (const name of binding.importedNames) {
+      if (name === "*" || incoming.has(name)) {
+        matched.add(name);
+        direct = true;
+        if (!binding.typeOnly) directTypeOnly = false;
+      }
+    }
+  }
+
+  const reexported = new Set<string>();
+  let reexportedTypeOnly = true;
+  let reexportedAny = false;
+  for (const binding of reExports) {
+    if (binding.kind === "star") {
+      reexportedAny = true;
+      for (const name of incoming) reexported.add(name);
+      if (!binding.typeOnly) reexportedTypeOnly = false;
+      continue;
+    }
+    if (binding.kind === "namespace") {
+      reexportedAny = true;
+      if (binding.alias !== undefined) reexported.add(binding.alias);
+      if (!binding.typeOnly) reexportedTypeOnly = false;
+      continue;
+    }
+    for (const entry of binding.entries ?? []) {
+      if (!incoming.has(entry.imported)) continue;
+      reexportedAny = true;
+      reexported.add(entry.exported);
+      matched.add(entry.exported);
+      if (!(binding.typeOnly || entry.typeOnly === true)) reexportedTypeOnly = false;
+    }
+  }
+
+  if (!direct && !reexportedAny) return null;
+  const pure = isPureBarrel(fromSummary, fromFile);
+  const next = new Set<string>();
+  if (direct) {
+    if (pure) for (const name of incoming) next.add(name);
+    else next.add("*");
+  }
+  if (reexportedAny) for (const name of reexported) next.add(name);
+  if (next.size === 0) for (const name of incoming) next.add(name);
+  const kind: ImpactLevel = direct
+    ? directTypeOnly
+      ? "type-only"
+      : "direct-symbol"
+    : reexportedTypeOnly
+      ? "type-only"
+      : "reexport";
+  return {
+    fired: true,
+    kind,
+    next,
+    matched: [...matched].sort((left, right) => left.localeCompare(right)),
+    typeOnly: kind === "type-only",
+  };
+}
+
+function seedSymbols(
+  input: ImpactInput,
+  entry: ImpactChangedFile,
+  file: FileEntry | undefined,
+  intervals: readonly [number, number][] | undefined
+): Set<string> {
+  const explicit = input.symbols?.filter((symbol) => symbol.length > 0) ?? [];
+  if (explicit.length > 0) return new Set(explicit);
+  if (entry.deleted) return new Set(["*"]);
+  if (intervals === undefined || intervals.length === 0) return new Set(["*"]);
+  const summary = summaryOf(file);
+  if (summary === null) return new Set(["*"]);
+  if (summary.declarationSpansOmitted === true) return new Set(["*"]);
+  const spans = (summary.declarationSpans ?? []).filter((span) => span.exported);
+  if (spans.length === 0) return new Set(["*"]);
+  const symbols = new Set<string>();
+  for (const [start, end] of intervals) {
+    let any = false;
+    for (const span of spans) {
+      if (span.startLine <= end && span.endLine >= start) {
+        symbols.add(span.name);
+        any = true;
+      }
+    }
+    if (!any) return new Set(["*"]);
+  }
+  return symbols.size === 0 ? new Set(["*"]) : symbols;
+}
+
+function routeList(manifest: Manifest, impacted: ReadonlySet<string>): ImpactRoute[] {
+  return manifest.indexes.routes
+    .filter((route) => impacted.has(route.path))
+    .map((route) => ({ path: route.path, methods: [...route.methods].sort((a, b) => a.localeCompare(b)) }))
+    .sort((left, right) => left.path.localeCompare(right.path));
+}
+
+function outgoingImports(
+  paths: readonly string[],
+  byFileImports: ReadonlyMap<string, readonly string[]>,
+  resolver: ImportResolver
+): Record<string, string[]> {
+  const result: Record<string, string[]> = {};
+  for (const relativePath of paths) {
+    const targets = new Set<string>();
+    for (const specifier of byFileImports.get(relativePath) ?? []) {
+      const target = resolveSpecifier(relativePath, specifier, resolver);
+      if (target !== null) targets.add(target);
+    }
+    result[relativePath] = [...targets].sort((left, right) => left.localeCompare(right));
+  }
+  return result;
+}
+
+function findCycles(
+  paths: readonly string[],
+  adjacency: ReadonlyMap<string, readonly string[]>
+): string[][] {
+  const allowed = new Set(paths);
+  const visited = new Set<string>();
+  const order: string[] = [];
+  for (const start of [...paths].sort((a, b) => a.localeCompare(b))) {
+    if (visited.has(start)) continue;
+    visited.add(start);
+    const stack: Array<{ node: string; index: number }> = [{ node: start, index: 0 }];
+    while (stack.length > 0) {
+      const frame = stack[stack.length - 1];
+      const neighbours = (adjacency.get(frame.node) ?? []).filter((node) => allowed.has(node));
+      if (frame.index < neighbours.length) {
+        const next = neighbours[frame.index];
+        frame.index += 1;
+        if (!visited.has(next)) {
+          visited.add(next);
+          stack.push({ node: next, index: 0 });
+        }
+      } else {
+        order.push(frame.node);
+        stack.pop();
+      }
+    }
+  }
+  const reverse = new Map<string, string[]>();
+  for (const node of paths) reverse.set(node, []);
+  for (const [from, targets] of adjacency) {
+    if (!allowed.has(from)) continue;
+    for (const target of targets) {
+      if (!allowed.has(target)) continue;
+      const list = reverse.get(target);
+      if (list !== undefined) list.push(from);
+    }
+  }
+  const assigned = new Set<string>();
+  const components: string[][] = [];
+  for (const start of [...order].reverse()) {
+    if (assigned.has(start)) continue;
+    const component: string[] = [];
+    const stack = [start];
+    assigned.add(start);
+    while (stack.length > 0) {
+      const node = stack.pop() as string;
+      component.push(node);
+      for (const previous of reverse.get(node) ?? []) {
+        if (assigned.has(previous)) continue;
+        assigned.add(previous);
+        stack.push(previous);
+      }
+    }
+    if (component.length > 1) components.push(component.sort((a, b) => a.localeCompare(b)));
+    else if ((adjacency.get(start) ?? []).includes(start)) components.push([start]);
+  }
+  components.sort((left, right) => left.join("\0").localeCompare(right.join("\0")));
+  return components;
+}
+
 export function computeImpact(input: ImpactInput): ImpactReport {
   const depth = Math.max(1, Math.min(8, Math.floor(input.depth ?? 3)));
   const maxResults = Math.max(1, Math.min(1000, Math.floor(input.maxResults ?? 200)));
   const manifest = input.manifest;
-
   const filesByPath = new Map(manifest.files.map((file) => [file.relativePath, file]));
   const filesByFoldedPath = new Map(
     manifest.files.map((file) => [file.relativePath.toLowerCase(), file.relativePath])
@@ -246,93 +567,156 @@ export function computeImpact(input: ImpactInput): ImpactReport {
     };
   });
 
-  // Every changed path seeds the traversal, including a deleted file: a tombstone in the
-  // resolver lets its former importers resolve, which is the one edge a deletion most needs.
   const changedPaths = changed.map((entry) => entry.path);
   const changedSet = new Set(changedPaths);
+  const workspace = workspaceResolutionFor(input.cwd, manifest.files);
   const resolver = buildImportResolver(manifest.files, {
-    tsconfig: tsconfigPathsFor(input.cwd),
+    tsconfig: tsconfigFromWorkspace(workspace),
+    workspace,
     extraPaths: changed.filter((entry) => !entry.inSnapshot).map((entry) => entry.path),
   });
 
-  const importsByPath = new Map(
-    manifest.indexes.imports.byFile.map((entry) => [entry.path, entry.imports])
-  );
-  const importers = new Map<
-    string,
-    Array<{ from: string; specifier: string }>
-  >();
+  const byFileImports = new Map<string, string[]>();
+  const importers = new Map<string, Array<{ from: string; specifier: string; provenance: EdgeProvenance }>>();
   const unresolvedAll: ImpactUnresolvedImport[] = [];
-
   for (const entry of manifest.indexes.imports.byFile) {
+    byFileImports.set(entry.path, entry.imports);
     for (const specifier of entry.imports) {
-      const target = resolveSpecifier(entry.path, specifier, resolver);
-      if (target === null) {
-        // A bare package (`react`, `node:fs`) is outside the repository, not a broken internal
-        // edge. Only a relative or configured alias specifier that failed is actionable here.
-        if (isInternalSpecifier(specifier, resolver)) {
+      const resolved = resolveSpecifierDetailed(entry.path, specifier, resolver);
+      if (resolved === null) {
+        if (internalSpecifier(specifier, resolver)) {
           unresolvedAll.push({ path: entry.path, specifier });
         }
         continue;
       }
-      const list = importers.get(target) ?? [];
-      list.push({ from: entry.path, specifier });
-      importers.set(target, list);
+      const list = importers.get(resolved.target) ?? [];
+      list.push({ from: entry.path, specifier, provenance: resolved.provenance });
+      importers.set(resolved.target, list);
     }
   }
   for (const list of importers.values()) {
     list.sort((left, right) =>
-      left.from === right.from
-        ? left.specifier.localeCompare(right.specifier)
-        : left.from.localeCompare(right.from)
+      left.from === right.from ? left.specifier.localeCompare(right.specifier) : left.from.localeCompare(right.from)
     );
   }
 
-  const affected = new Map<string, ImpactAffectedFile>();
-  const visited = new Set(changedPaths);
-  const queue: Array<{ path: string; distance: number }> = changedPaths.map((changedPath) => ({
-    path: changedPath,
+  const diffLines =
+    input.changedLines ??
+    (input.changes.base.kind === "diff"
+      ? resolveDiffChangedLines(input.cwd, input.changes.base.value, changedPaths)
+      : undefined);
+  const seeds = changed.map((entry) => ({
+    path: entry.path,
+    symbols: seedSymbols(input, entry, filesByPath.get(entry.path), diffLines?.get(entry.path)),
     distance: 0,
   }));
+
+  const visitedSymbols = new Map<string, Set<string>>();
+  const queue: Array<{ path: string; symbols: Set<string>; distance: number }> = [];
+  for (const seed of seeds) {
+    const previous = visitedSymbols.get(seed.path);
+    const merged = new Set([...(previous ?? []), ...seed.symbols]);
+    visitedSymbols.set(seed.path, merged);
+    queue.push({ ...seed, symbols: merged });
+  }
+
+  const affected = new Map<string, ImpactAffectedFile>();
+  const testHits = new Map<string, { covers: Set<string>; reason: "imports-changed" | "imports-affected" }>();
+  let prunedByBarrel = 0;
+  let prunedBySymbol = 0;
   let truncated = false;
+  let depthTruncated = false;
+
   for (let cursor = 0; cursor < queue.length; cursor += 1) {
     const current = queue[cursor];
-    if (current.distance >= depth) continue;
+    if (current.distance >= depth) {
+      if ((importers.get(current.path)?.length ?? 0) > 0) depthTruncated = true;
+      continue;
+    }
+    const currentFile = filesByPath.get(current.path);
+    const currentSummary = summaryOf(currentFile);
+    const currentIsBarrel =
+      currentFile !== undefined &&
+      currentSummary !== null &&
+      (isPureBarrel(currentSummary, currentFile) || (currentSummary.reExportBindings?.length ?? 0) > 0);
     for (const edge of importers.get(current.path) ?? []) {
-      if (visited.has(edge.from)) continue;
-      visited.add(edge.from);
-      // Tests are reported in their own list. Keeping them out of `affected[]` makes the
-      // production blast radius readable instead of counting every test that imports a barrel.
-      if (isTestPath(edge.from)) continue;
-      if (affected.size >= maxResults) {
-        truncated = true;
+      const fromFile = filesByPath.get(edge.from);
+      if (fromFile === undefined) continue;
+      const fromSummary = summaryOf(fromFile);
+      const match = matchEdge(fromSummary, fromFile, edge.specifier, current.symbols);
+      if (match === null) {
+        if (currentIsBarrel) prunedByBarrel += 1;
+        else prunedBySymbol += 1;
         continue;
       }
-      affected.set(edge.from, {
-        path: edge.from,
-        distance: current.distance + 1,
-        via: current.path,
-        specifier: edge.specifier,
-      });
-      queue.push({ path: edge.from, distance: current.distance + 1 });
+      const previous = visitedSymbols.get(edge.from) ?? new Set<string>();
+      const merged = new Set([...previous, ...match.next]);
+      const widened = !(previous.has("*") && merged.size === previous.size) &&
+        !(previous.size === merged.size && [...merged].every((name) => previous.has(name)));
+      if (widened) {
+        visitedSymbols.set(edge.from, merged);
+        // A type-only edge stops here. The dependent's types may need attention, but nothing
+        // downstream can break at runtime because this file imported no runtime value.
+        if (match.kind !== "type-only") {
+          queue.push({ path: edge.from, symbols: merged, distance: current.distance + 1 });
+        }
+      }
+      if (isTestPath(edge.from)) {
+        const existing = testHits.get(edge.from);
+        if (existing === undefined) {
+          testHits.set(edge.from, {
+            covers: new Set([current.path]),
+            reason: changedSet.has(current.path) ? "imports-changed" : "imports-affected",
+          });
+        } else {
+          existing.covers.add(current.path);
+          if (changedSet.has(current.path)) existing.reason = "imports-changed";
+        }
+        continue;
+      }
+      if (isTestSupportPath(edge.from) || changedSet.has(edge.from)) continue;
+      const pureBarrel = fromSummary !== null && isPureBarrel(fromSummary, fromFile);
+      if (pureBarrel) continue;
+      const existing = affected.get(edge.from);
+      const distance = current.distance + 1;
+      if (existing === undefined && affected.size >= maxResults) {
+        truncated = true;
+      } else if (existing === undefined) {
+        affected.set(edge.from, {
+          path: edge.from,
+          distance,
+          via: current.path,
+          specifier: edge.specifier,
+          confidence: edge.provenance,
+          impactKind: match.kind,
+          matchedSymbols: match.matched,
+        });
+      } else {
+        existing.matchedSymbols = [...new Set([...(existing.matchedSymbols ?? []), ...match.matched])].sort(
+          (left, right) => left.localeCompare(right)
+        );
+        if (distance < existing.distance) {
+          existing.distance = distance;
+          existing.via = current.path;
+          existing.specifier = edge.specifier;
+          existing.confidence = edge.provenance;
+          existing.impactKind = match.kind;
+        }
+      }
     }
   }
 
   const impacted = new Set<string>([...changedSet, ...affected.keys()]);
-  const tests: ImpactTestFile[] = [];
-  for (const file of manifest.files) {
-    if (!isTestPath(file.relativePath) || changedSet.has(file.relativePath)) continue;
-    const targets = (importsByPath.get(file.relativePath) ?? [])
-      .map((specifier) => resolveSpecifier(file.relativePath, specifier, resolver))
-      .filter((target): target is string => target !== null && impacted.has(target));
-    if (targets.length === 0) continue;
-    tests.push({
-      path: file.relativePath,
-      covers: [...new Set(targets)].sort((left, right) => left.localeCompare(right)),
-      reason: targets.some((target) => changedSet.has(target)) ? "imports-changed" : "imports-affected",
-    });
+  for (const path of visitedSymbols.keys()) {
+    if (!isTestPath(path) && !isTestSupportPath(path)) impacted.add(path);
   }
-  tests.sort((left, right) => left.path.localeCompare(right.path));
+  const tests: ImpactTestFile[] = [...testHits.entries()]
+    .map(([testPath, hit]) => ({
+      path: testPath,
+      covers: [...hit.covers].sort((left, right) => left.localeCompare(right)),
+      reason: hit.reason,
+    }))
+    .sort((left, right) => left.path.localeCompare(right.path));
 
   const unresolved = unresolvedAll
     .filter((entry) => impacted.has(entry.path))
@@ -343,14 +727,11 @@ export function computeImpact(input: ImpactInput): ImpactReport {
     );
 
   const warnings: string[] = [];
-  if (changed.length === 0) {
-    warnings.push("The change set is empty; there is nothing to traverse.");
-  }
+  if (changed.length === 0) warnings.push("The change set is empty; there is nothing to traverse.");
   const notInSnapshot = changed.filter((entry) => !entry.inSnapshot);
   if (notInSnapshot.length > 0) {
     warnings.push(
-      notInSnapshot.length +
-        " changed path(s) are not in the snapshot; edges through them may be missing."
+      notInSnapshot.length + " changed path(s) are not in the snapshot; edges through them may be missing."
     );
   }
   const deleted = changed.filter((entry) => entry.deleted);
@@ -362,15 +743,61 @@ export function computeImpact(input: ImpactInput): ImpactReport {
   if (truncated) {
     warnings.push("The affected-file list hit maxResults; increase --max-results for a full answer.");
   }
+  if (depthTruncated) {
+    warnings.push("The traversal reached the depth limit with importers still queued; coverage is partial. Increase --depth for a wider answer.");
+  }
+  if (prunedByBarrel > 0) {
+    warnings.push(
+      prunedByBarrel + " barrel edge(s) were pruned because they did not consume the changed symbol(s)."
+    );
+  }
+  if (prunedBySymbol > 0) {
+    warnings.push(
+      prunedBySymbol + " consumer edge(s) were pruned because they did not consume the changed symbol(s)."
+    );
+  }
   if (manifest.git.isDirty) {
     warnings.push("The snapshot was generated from a dirty working tree; its manifest may not match the change.");
   }
 
   const affectedList = [...affected.values()].sort((left, right) =>
-    left.distance === right.distance
-      ? left.path.localeCompare(right.path)
-      : left.distance - right.distance
+    left.distance === right.distance ? left.path.localeCompare(right.path) : left.distance - right.distance
   );
+  const routesAffected = routeList(manifest, impacted);
+  const imports = input.includeImports === true ? outgoingImports(changedPaths, byFileImports, resolver) : undefined;
+  const cycles =
+    input.includeCycles === true
+      ? findCycles(
+          [...impacted].sort((a, b) => a.localeCompare(b)),
+          new Map(
+            [...impacted].map((relativePath) => [
+              relativePath,
+              (byFileImports.get(relativePath) ?? [])
+                .map((specifier) => resolveSpecifier(relativePath, specifier, resolver))
+                .filter((target): target is string => target !== null && impacted.has(target)),
+            ])
+          )
+        )
+      : undefined;
+  const coverage = input.trust?.coverage ?? (truncated || depthTruncated || notInSnapshot.length > 0 ? "partial" : "complete");
+  const trust: TrustEnvelope = {
+    indexSource: input.trust?.indexSource ?? "snapshot",
+    freshness: input.trust?.freshness ?? "unknown",
+    coverage,
+    ...(input.trust?.snapshotFingerprint === undefined && input.trust === undefined
+      ? { snapshotFingerprint: manifest.fingerprint }
+      : input.trust?.snapshotFingerprint === undefined
+        ? {}
+        : { snapshotFingerprint: input.trust.snapshotFingerprint }),
+    ...(input.trust?.overlayStats === undefined ? {} : { overlayStats: input.trust.overlayStats }),
+    sensitiveExcludedCount:
+      input.trust?.sensitiveExcludedCount ??
+      manifest.skipped.filter((skip) => skip.reason === "sensitive-file").length,
+    redactedLines: input.trust?.redactedLines ?? manifest.totals.redactedLines,
+    omittedCount: input.trust?.omittedCount ?? notInSnapshot.length + (truncated ? 1 : 0),
+    unresolvedCount: unresolved.length,
+    reasons: [...(input.trust?.reasons ?? []), ...warnings],
+  };
 
   return {
     schemaVersion: 1,
@@ -385,13 +812,21 @@ export function computeImpact(input: ImpactInput): ImpactReport {
     affected: affectedList,
     tests,
     unresolved,
+    ...(routesAffected.length === 0 ? {} : { routesAffected }),
+    prunedByBarrel,
+    ...(cycles === undefined ? {} : { cycles }),
+    ...(imports === undefined ? {} : { imports }),
+    trust,
     truncated,
     limits: { depth, maxResults, affected: affectedList.length },
     warnings,
   };
 }
 
-/** Renders a report for a terminal. The JSON form is the stable contract. */
+function safeDisplay(value: string): string {
+  return escapeControls(findSecretInPath(value)?.masked ?? value);
+}
+
 export function renderImpactText(report: ImpactReport): string {
   const lines: string[] = [];
   lines.push("Impact report");
@@ -406,7 +841,25 @@ export function renderImpactText(report: ImpactReport): string {
     "Generated: " + report.snapshot.generatedAt + " from commit " + report.snapshot.git.commit.slice(0, 12)
   );
   lines.push(
-    "Changed: " + report.changed.length + "   Affected: " + report.affected.length + "   Tests: " + report.tests.length
+    "Trust:    source=" +
+      report.trust.indexSource +
+      " freshness=" +
+      report.trust.freshness +
+      " coverage=" +
+      report.trust.coverage +
+      " redacted=" +
+      report.trust.redactedLines +
+      " omitted=" +
+      report.trust.omittedCount
+  );
+  lines.push(
+    "Changed: " +
+      report.changed.length +
+      "   Affected: " +
+      report.affected.length +
+      "   Tests: " +
+      report.tests.length +
+      (report.prunedByBarrel === undefined ? "" : "   Pruned: " + report.prunedByBarrel)
   );
   lines.push("");
 
@@ -417,7 +870,7 @@ export function renderImpactText(report: ImpactReport): string {
     for (const entry of report.changed) {
       lines.push(
         "  - " +
-          entry.path +
+          safeDisplay(entry.path) +
           (entry.deleted ? "  [deleted from working tree]" : "") +
           (entry.inSnapshot ? "" : "  [" + (entry.reason ?? "not in snapshot") + "]")
       );
@@ -436,18 +889,34 @@ export function renderImpactText(report: ImpactReport): string {
         lines.push("  " + entry.distance + " hop" + (entry.distance === 1 ? "" : "s") + ":");
       }
       lines.push(
-        "    - " + entry.path + "  (via " + entry.via + ", \"" + entry.specifier + "\")"
+        "    - " +
+          safeDisplay(entry.path) +
+          "  (via " +
+          safeDisplay(entry.via) +
+          ", \"" +
+          safeDisplay(entry.specifier) +
+          "\"" +
+          (entry.impactKind === undefined ? "" : ", " + entry.impactKind) +
+          ")"
       );
     }
   }
   lines.push("");
+
+  if (report.routesAffected !== undefined && report.routesAffected.length > 0) {
+    lines.push("Routes affected");
+    for (const route of report.routesAffected) {
+      lines.push("  - " + safeDisplay(route.path) + "  (" + route.methods.map(safeDisplay).join(", ") + ")");
+    }
+    lines.push("");
+  }
 
   lines.push("Candidate tests");
   if (report.tests.length === 0) {
     lines.push("  (none)");
   } else {
     for (const test of report.tests) {
-      lines.push("  - " + test.path + "  (covers " + test.covers.join(", ") + ")");
+      lines.push("  - " + safeDisplay(test.path) + "  (covers " + test.covers.map(safeDisplay).join(", ") + ")");
     }
   }
   lines.push("");
@@ -455,14 +924,53 @@ export function renderImpactText(report: ImpactReport): string {
   if (report.unresolved.length > 0) {
     lines.push("Unresolved imports");
     for (const entry of report.unresolved) {
-      lines.push("  - " + entry.path + ": " + entry.specifier);
+      lines.push("  - " + safeDisplay(entry.path) + ": " + safeDisplay(entry.specifier));
+    }
+    lines.push("");
+  }
+
+  if (report.imports !== undefined) {
+    const entries = Object.entries(report.imports).filter(([, targets]) => targets.length > 0);
+    if (entries.length > 0) {
+      lines.push("Outgoing imports");
+      for (const [source, targets] of entries) {
+        lines.push("  - " + safeDisplay(source) + " -> " + targets.map(safeDisplay).join(", "));
+      }
+      lines.push("");
+    }
+  }
+
+  if (report.cycles !== undefined && report.cycles.length > 0) {
+    lines.push("Import cycles");
+    for (const cycle of report.cycles) lines.push("  - " + cycle.map(safeDisplay).join(" -> "));
+    lines.push("");
+  }
+
+  if (report.precise !== undefined) {
+    lines.push("Precise symbol references (" + report.precise.coverage + ")");
+    if (report.precise.references.length === 0) {
+      lines.push("  (none)");
+    } else {
+      for (const reference of report.precise.references.slice(0, 25)) {
+        lines.push("  - " + safeDisplay(reference.path) + ":" + reference.line + " (" + safeDisplay(reference.name) + ")");
+      }
+      if (report.precise.references.length > 25) {
+        lines.push("  ... (" + (report.precise.references.length - 25) + " more)");
+      }
+    }
+    for (const reason of report.precise.reasons.slice(0, 3)) {
+      lines.push("  Note: " + reason);
     }
     lines.push("");
   }
 
   lines.push(
-    "Limits: depth " + report.limits.depth + ", max results " + report.limits.maxResults + (report.truncated ? ", truncated" : "")
+    "Limits: depth " +
+      report.limits.depth +
+      ", max results " +
+      report.limits.maxResults +
+      (report.truncated ? ", truncated" : "")
   );
-  for (const warning of report.warnings) lines.push("Warning: " + warning);
+  for (const warning of report.warnings) lines.push("Warning: " + safeDisplay(warning));
   return lines.join("\n");
 }

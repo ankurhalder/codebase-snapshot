@@ -5,7 +5,7 @@ codebase-snapshot generate --slice "how does checkout retry a failed payment" --
 ```
 
 A slice is a snapshot built for a question. The retrieval planner that powers
-[`snapshot_plan_for`](mcp.md) runs at generate time, and only the files it chooses are written. The
+[`snapshot_context`](tools.md) planner runs at generate time, and only the files it chooses are written. The
 result is a snapshot small enough to paste, with the selection and the omissions recorded.
 
 ## What it keeps

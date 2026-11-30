@@ -1,0 +1,31 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.ankurhalder/codebase-snapshot",
+  "title": "codebase-snapshot",
+  "description": "Zero-native-binary local code intelligence, barrel-pruned TypeScript blast radius, affected test selection, and verifiable secret-redacted MCP context (7 tools).",
+  "version": "0.21.0",
+  "websiteUrl": "https://ankurhalder.github.io/codebase-snapshot/",
+  "repository": {
+    "url": "https://github.com/ankurhalder/codebase-snapshot",
+    "source": "github"
+  },
+  "packages": [
+    {
+      "registryType": "npm",
+      "registryBaseUrl": "https://registry.npmjs.org",
+      "identifier": "codebase-snapshot",
+      "version": "0.21.0",
+      "runtimeHint": "npx",
+      "packageArguments": [
+        {
+          "type": "positional",
+          "value": "mcp",
+          "description": "Start the stdio MCP server"
+        }
+      ],
+      "transport": {
+        "type": "stdio"
+      }
+    }
+  ]
+}

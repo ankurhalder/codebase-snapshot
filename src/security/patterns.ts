@@ -560,7 +560,7 @@ export const DEFAULT_SECRET_PATTERNS: SecretRule[] = [
     pattern: new RegExp(
       // The operator set deliberately omits `?`: `${VAR:?message}` is an error message in shell
       // and Compose, not a fallback value, and masking it hid the sentence a user is meant to read.
-      `(?:["']${STRONG_CREDENTIAL_NAME}["']|${NOT_AFTER_QUOTE}${STRONG_CREDENTIAL_NAME})\\s{0,8}${ASSIGN}\\s{0,8}["'\`]?\\$\\{[A-Za-z_][A-Za-z0-9_]*:?[-=+]([^}"'\`\\r\\n]{2,512})\\}["'\`]?`,
+      `(?:["']${STRONG_CREDENTIAL_NAME}["']|${NOT_AFTER_QUOTE}${STRONG_CREDENTIAL_NAME})\\s{0,8}${ASSIGN}\\s{0,8}["'\`]?\\$\\{[A-Za-z_][A-Za-z0-9_]*:?[-=+]([^}"\`\\r\\n]{2,512})\\}["'\`]?`,
       "i"
     ),
     valueGroup: 1,
