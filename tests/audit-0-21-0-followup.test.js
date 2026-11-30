@@ -174,6 +174,9 @@ test("F-08: an exact symbol is promoted over its earlier path match", async (t) 
 
 test("F-11: importing codebase-snapshot/cli from another cli.js has no side effect", (t) => {
   const root = makeTempDir(t, "audit-0-21-0-cli-");
+  // The host file is deliberately named cli.js; without this manifest Node 18 reads it as
+  // CommonJS and rejects the ESM import before the side-effect check is exercised.
+  fs.writeFileSync(path.join(root, "package.json"), JSON.stringify({ type: "module" }));
   fs.writeFileSync(
     path.join(root, "cli.js"),
     "import { parseCliArgs } from " + JSON.stringify(pathToFileURL(path.resolve("dist/cli.js")).href) + ";\n" +
