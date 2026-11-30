@@ -99,7 +99,7 @@ single page that links every doc.
 | Structured data | WebSite, Person, SoftwareApplication, SoftwareSourceCode, TechArticle/FAQPage/AboutPage/CollectionPage, BreadcrumbList |
 | Dates | datePublished and dateModified per page from git; per-URL lastmod in sitemap |
 | Crawl files | robots.txt with Content-Signal and named AI crawlers, sitemap.xml, llms.txt, llms-full.txt, IndexNow key |
-| npm | 0.21.0 source; PUBLISHED remains 0.20.13 until the release is published |
+| npm | 0.21.0 published with provenance on 2026-11-30; PUBLISHED and every docs pin agree |
 | GitHub | repository description and 20 topics; social preview uploaded manually |
 | MCP registry | listed as `io.github.ankurhalder/codebase-snapshot` at 0.21.0 on 2026-11-30 |
 | Measurement | no Search Console verification, no analytics, no citation tracker in this repository |
@@ -157,8 +157,8 @@ single page that links every doc.
 These need an account, the public release, or a human decision; they cannot be completed by editing
 the repository.
 
-1. **Publish 0.21.0**, then update PUBLISHED and run sync-docs. The docs currently pin 0.20.13
-   because that is what npm carries.
+1. **0.21.0 is published.** The source tag, GitHub release, npm `latest`, `create-codebase-snapshot`
+   and the wiki/site pins all agree on 0.21.0.
 2. **Google Search Console and Bing Webmaster Tools.** Verify the site, submit
    /sitemap.xml, request indexing for the home page, MCP guide, LLM context guide, and the three
    comparisons. The project Pages subpath means robots.txt at the host root is GitHub's; submit the
@@ -177,6 +177,11 @@ the repository.
    the CSV and method. That is a citable asset, not a listicle.
 
 ## Measurement
+
+Post-release probe on 2026-11-30, immediately after 0.21.0 reached npm: **#1 for "llm codebase"**,
+**#2 for "codebase snapshot"** (the scaffold package is #1 for that phrase), #12 for "codebase prompt";
+GitHub search #5 for "codebase-snapshot" and #7 for "codebase snapshot". These are point-in-time
+ranks, not a promise; the weekly job records the trend.
 
 - Indexed pages and impressions in Search Console; Bing Webmaster.
 - Top-10 positions for the target map, checked monthly.
