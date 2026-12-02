@@ -102,7 +102,7 @@ single page that links every doc.
 | npm | 0.21.0 published with provenance on 2026-11-30; PUBLISHED and every docs pin agree |
 | GitHub | repository description and 20 topics; social preview uploaded manually |
 | MCP registry | listed as `io.github.ankurhalder/codebase-snapshot` at 0.21.0 on 2026-11-30 |
-| Measurement | no Search Console verification, no analytics, no citation tracker in this repository |
+| Measurement | Google verification file deployed 2026-12-02; GSC property confirmation pending; no analytics; citation tracker delivered separately |
 
 ## What changed in this pass
 
@@ -159,15 +159,16 @@ the repository.
 
 1. **0.21.0 is published.** The source tag, GitHub release, npm `latest`, `create-codebase-snapshot`
    and the wiki/site pins all agree on 0.21.0.
-2. **Google Search Console and Bing Webmaster Tools.** Verify the site, submit
-   /sitemap.xml, request indexing for the home page, MCP guide, LLM context guide, and the three
-   comparisons. The project Pages subpath means robots.txt at the host root is GitHub's; submit the
-   sitemap explicitly.
-3. **MCP directories.** The official registry, Glama and M8ven are live. **mcpservers.org** accepts a
-   free submission with a two-week review. **Smithery** is free but needs an account login and an
-   MCPB bundle or public remote URL. **PulseMCP** submissions are paused and it will import the
-   official registry automatically. **mcp.so** is a $39 paid placement; skip it unless a dofollow
-   paid link is explicitly wanted.
+2. **Google Search Console and Bing Webmaster Tools.** The Google proof file is live at
+   https://ankurhalder.github.io/codebase-snapshot/google8409a966d643258c.html — click Verify in the
+   URL-prefix property, submit /sitemap.xml, and request indexing for the home page, MCP guide, LLM
+   context guide and the three comparisons. Then import the property into Bing Webmaster. The project
+   Pages subpath means robots.txt at the host root is GitHub's; submit the sitemap explicitly.
+3. **MCP directories.** The official registry, Glama and M8ven are live. **mcpservers.org** received
+   the free submission on 2026-12-02; it reviews within two weeks. **Smithery is no longer a viable
+   target:** the service is now part of Arcade and its CLI auth endpoint returns 404. **PulseMCP**
+   submissions are paused and it will import the official registry automatically. **mcp.so** is a
+   $39 paid placement; skip it unless a dofollow paid link is explicitly wanted.
 4. **GitHub metadata.** Keep the description keyword-first and the topic list current. The repository
    already has 20 topics; the recommended set is ai, chatgpt, claude, claude-code, cli, codebase,
    codebase-context, context-engineering, context-window, cursor, drift-detection, llm, llm-context,
