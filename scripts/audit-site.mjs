@@ -77,7 +77,15 @@ for (const name of ["llms.txt", "llms-full.txt"]) {
   if (!fs.existsSync(path.join(OUT, name))) fail(name, "missing from the site root");
 }
 
-const pages = fs.readdirSync(OUT).filter((name) => name.endsWith(".html") && name !== "404.html");
+const pages = fs
+  .readdirSync(OUT)
+  .filter(
+    (name) =>
+      name.endsWith(".html") &&
+      name !== "404.html" &&
+      // Search-console proof files are plain text with an .html name, not pages.
+      !/^google[0-9a-f]+\.html$/.test(name)
+  );
 const seenCanonicals = new Set();
 const seenTitles = new Map();
 const seenDescriptions = new Map();

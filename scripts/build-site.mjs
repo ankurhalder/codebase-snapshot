@@ -923,6 +923,19 @@ function buildSite() {
     fs.copyFileSync(path.join(ASSETS, entry), path.join(OUT, "assets", entry));
   }
 
+  // Root files that must be served verbatim, such as a Google Search Console
+  // verification file or a future BingSiteAuth.xml. Generated files win by being
+  // written later; this copy only fills names the renderer does not own.
+  const PUBLIC = path.join(ROOT, "public");
+  if (fs.existsSync(PUBLIC)) {
+    for (const entry of fs.readdirSync(PUBLIC, { withFileTypes: true })) {
+      if (entry.name.startsWith(".")) continue;
+      const target = path.join(OUT, entry.name);
+      if (fs.existsSync(target)) continue;
+      fs.cpSync(path.join(PUBLIC, entry.name), target, { recursive: true });
+    }
+  }
+
   const rendered = renderPages();
 
   const urls = [];
