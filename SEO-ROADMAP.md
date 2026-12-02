@@ -163,8 +163,11 @@ the repository.
    /sitemap.xml, request indexing for the home page, MCP guide, LLM context guide, and the three
    comparisons. The project Pages subpath means robots.txt at the host root is GitHub's; submit the
    sitemap explicitly.
-3. **MCP Registry: published.** The official listing is live for 0.21.0. Submit the same entry to
-   PulseMCP, Smithery and mcp.so if not already indexed; Glama and M8ven already list it.
+3. **MCP directories.** The official registry, Glama and M8ven are live. **mcpservers.org** accepts a
+   free submission with a two-week review. **Smithery** is free but needs an account login and an
+   MCPB bundle or public remote URL. **PulseMCP** submissions are paused and it will import the
+   official registry automatically. **mcp.so** is a $39 paid placement; skip it unless a dofollow
+   paid link is explicitly wanted.
 4. **GitHub metadata.** Keep the description keyword-first and the topic list current. The repository
    already has 20 topics; the recommended set is ai, chatgpt, claude, claude-code, cli, codebase,
    codebase-context, context-engineering, context-window, cursor, drift-detection, llm, llm-context,
