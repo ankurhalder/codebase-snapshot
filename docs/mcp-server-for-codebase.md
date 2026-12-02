@@ -10,6 +10,12 @@ The server is listed in the official MCP Registry as
 This guide covers what it exposes, how to wire it into Claude, Cursor, Claude Code or any generic
 MCP client, what it can read, and where its limits are.
 
+<p align="center">
+  <a href="https://mcprush.com/to/codebase-snapshot-mcp?ref=badge">
+    <img width="380" height="200" src="https://mcprush.com/badge/codebase-snapshot-mcp/card.svg" alt="Codebase Snapshot MCP server on mcprush">
+  </a>
+</p>
+
 ## Why a local MCP server instead of a packed file
 
 A packed file is a good first move: it is inspectable, portable and works in a chat that only
