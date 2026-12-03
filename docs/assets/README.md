@@ -6,8 +6,6 @@ platforms and iOS do not accept SVG.
 | File | Used by | Notes |
 | :--- | :--- | :--- |
 | `favicon.svg` | site `<link rel="icon">`, README hero | The mark on its own dark plate, so it is visible on a light **and** a dark background — the only variant safe to use without a colour-scheme query. |
-| `logo.svg` | brand source for light backgrounds | Dark ink. Use the favicon plate when the background is unknown. |
-| `logo-dark.svg` | brand source for dark backgrounds | Light ink. Pair with `logo.svg` through `<picture>` when both schemes must be served. |
 | `apple-touch-icon.png` | site, iOS home screen | 180×180, drawn from the same 32-unit grid as `favicon.svg`. |
 | `social-card.svg` | source of the card below | The layout, in the tokens the card is drawn in. |
 | `social-card.png` | `og:image`, `twitter:image` | **1200×630.** This is the file platforms actually fetch. |

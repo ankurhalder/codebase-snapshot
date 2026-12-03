@@ -30,6 +30,19 @@ deprecated with an explanatory message instead. `latest` has pointed at 0.9.0 si
 
 ---
 
+## 0.22.1
+
+**Security and trust hardening after three adversarial audit passes.**
+
+- Change Guard hooks now refuse executable repository configs, apply the server-safe config rules, and stay fail-open when a config is malformed or being edited. `health` accepts `--no-config`.
+- Dockerfile redaction masks values that merely start with `$` and every physical line of `ENV \` continuations. YAML comments, `|2-`/`>2+` headers, quoted-key scalars, YAML lists and JSON arrays are masked. Unified diffs are redacted against both the old and new full files, prefer the new path on a rename, and use `--relative`.
+- MCP part reads verify the recorded digest and byte size, fall back to live bytes when a part is missing or tampered, and parse each part once per call. `snapshot_context` emits numbered, truncation-aware windows. Analysis workers stop on cancellation, and stateless HTTP cancellation still matches when `clientInfo` is omitted from the notification.
+- `explain` reports directories honestly and applies the same 2 MB parser cap as `generate`. `health` skips deep fidelity when nothing could be replayed, scans packs and diff reports under their source paths, keeps root workspace rules for members without a config, and accepts `export =` summaries.
+- `impact` traverses type-only pure barrels, recognises Python, Go, Rust and Ruby test names, and keeps deletions in the guard's change set. Non-git live caches notice files created in previously empty directories; IPv4-embedded and local-use NAT64 IPv6 addresses are private.
+- The Docker entrypoint honours `SNAPSHOT_CWD`, and the CLI output, option-scope, `--root`, `pr-comment` and guard USAGE documentation match the code.
+
+---
+
 ## 0.22.0
 
 **Change Guard: a silent-by-default check for the consumers, tests and routes an agent's edit did not touch.**
@@ -40,9 +53,6 @@ deprecated with an explanatory message instead. `latest` has pointed at 0.9.0 si
 - New `docs/guard.md` and CLI reference entries. The command is in `describe`; the parser rejects `--hook` with `--paths`; `--max-chars` is bounded to 200-10000.
 - The hook text is capped at 1,200 characters by default. A clean check is one line in text mode and an empty object in hook mode. Tests cover consumers and tests, the Claude and Copilot response shapes, silence, and the character cap.
 - The plugin is listed in native marketplaces. `.claude-plugin`, `.qoder-plugin`, `.github/plugin` and `.agents/plugins` catalogs install it with native commands in Claude Code, Codex, Copilot, Qoder and Devin, with no file copying or JSON merging.
-- A two-pass adversarial audit closed 21 defects. The trust contracts now match the answer: `snapshot_locate` reports its 4 MiB text cap as `partial`, diff reports omit credential-shaped paths as well as sensitive ones, `guard` canonicalises symlinked checkouts, `snapshot_validate` accepts every digest-affecting option `snapshot_generate` takes, `health` accepts Python, Terraform and Markdown summary tokens and checks each part against its own layer budget, and a live index no longer runs the `maxParts` search that could throw.
-- The redactor handles `ENV \` continuations and quoted POSIX fallbacks (`${VAR:-"secret"}`), and a repository config can no longer point `serve` or `health --all-members` at a host directory outside the root they were started for.
-- A third pass closed the automatic surfaces: Change Guard hooks refuse executable configs and stay fail-open when a config is mid-edit; `health` accepts `--no-config`; Dockerfile, YAML and JSON collection shapes are masked; unified diffs are redacted against both sides; `explain` reports directories honestly and applies the 2 MB parser cap; `snapshot_context` emits numbered, truncation-aware windows; and live reads verify part digests, cache each part once, and fall back to the working tree when a recorded part is missing or tampered.
 
 ---
 

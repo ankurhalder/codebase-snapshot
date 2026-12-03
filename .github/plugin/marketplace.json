@@ -6,13 +6,13 @@
   },
   "metadata": {
     "description": "Agent plugins for codebase-snapshot: verify a change before declaring it done.",
-    "version": "0.22.0"
+    "version": "0.22.1"
   },
   "plugins": [
     {
       "name": "codebase-snapshot-change-guard",
       "description": "Check whether a change is complete: untouched consumers, candidate tests, and affected routes. Runs after edits and stays silent when there is nothing to report.",
-      "version": "0.22.0",
+      "version": "0.22.1",
       "source": "./agent-plugin"
     }
   ]
