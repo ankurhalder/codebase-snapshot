@@ -362,6 +362,17 @@ export function buildAgentContract(): AgentContract {
         exits: [0, 1, 2],
       },
       {
+        name: "guard",
+        aliases: [],
+        summary:
+          "Check whether a change is complete: untouched consumers, candidate tests, affected " +
+          "routes, and a trust stamp, in one small report. With --hook <claude|copilot|codex|raw>, " +
+          "read one hook payload from stdin and emit the host-shaped additionalContext, or an empty " +
+          "object when there is nothing to say. Defaults to the working tree against HEAD.",
+        positionals: [],
+        exits: [0, 1, 2],
+      },
+      {
         name: "brief",
         aliases: [],
         summary:
@@ -553,6 +564,31 @@ export function buildAgentContract(): AgentContract {
         default: false,
         appliesTo: optionAppliesTo("include-cycles"),
         summary: "impact only: include import cycles in the impacted subgraph.",
+      },
+      {
+        flag: "--hook",
+        type: "string",
+        default: "unset",
+        appliesTo: optionAppliesTo("hook"),
+        summary:
+          "guard only: read one hook payload from stdin and shape the response for claude, " +
+          "copilot, codex, or raw. Fail-open: an error returns an empty object and a stderr note.",
+      },
+      {
+        flag: "--changed",
+        type: "boolean",
+        default: false,
+        appliesTo: optionAppliesTo("changed"),
+        summary:
+          "guard only: check the working tree against HEAD. This is the default when --hook is not given.",
+      },
+      {
+        flag: "--max-chars",
+        type: "number",
+        default: 1200,
+        appliesTo: optionAppliesTo("max-chars"),
+        summary:
+          "guard only: cap on the model-facing hook text (minimum 200, maximum 10000).",
       },
       {
         flag: "--copy",

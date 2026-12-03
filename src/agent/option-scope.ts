@@ -18,6 +18,7 @@ export type CommandName =
   | "health"
   | "report"
   | "impact"
+  | "guard"
   | "brief"
   | "init"
   | "setup"
@@ -153,6 +154,25 @@ export const COMMAND_OPTION_SCOPE: Record<CommandName, readonly string[]> = {
     "precise",
     "include-imports",
     "include-cycles",
+    "cwd",
+    "out-dir",
+    "no-config",
+    "format",
+    "mode",
+    "no-update-check",
+    "help",
+    "version",
+  ],
+  guard: [
+    "hook",
+    "changed",
+    "max-chars",
+    "diff",
+    "paths",
+    "depth",
+    "max-results",
+    "no-cache",
+    "no-live",
     "cwd",
     "out-dir",
     "no-config",
@@ -315,6 +335,7 @@ const COMMAND_ORDER: readonly CommandName[] = [
   "health",
   "report",
   "impact",
+  "guard",
   "brief",
   "explain",
   "update",

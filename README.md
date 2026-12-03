@@ -22,12 +22,13 @@
 
 ```bash
 npx codebase-snapshot impact --diff HEAD   # what does this change reach?
+npx codebase-snapshot guard --changed     # what did this edit leave untouched?
 npx codebase-snapshot brief "how does auth work?" --copy
 npx codebase-snapshot generate             # persist a shareable snapshot when you need one
 ```
 
-The first two work in a fresh clone: no snapshot, no config, no install. They index the working
-tree in memory, overlay uncommitted edits, and never write into the repository. The third writes
+The first three work in a fresh clone: no snapshot, no config, no install. They index the working
+tree in memory, overlay uncommitted edits, and never write into the repository. The last writes
 `./snapshot/` — a directory you can drop into a chat, a prompt, a RAG pipeline or a repository
 review. TypeScript and JavaScript first, but also Python, Go, Rust, Java/Kotlin, C#/.NET, PHP,
 Ruby, C/C++, Vue, Svelte and Astro, without configuration.
@@ -228,7 +229,7 @@ Everything an agent needs is available as data, and the tool can install its own
 ```bash
 npx codebase-snapshot describe --format json   # contract: workflow, options, exit codes
 npx codebase-snapshot skill --install          # into .agents, .claude and .cursor
-npx -y codebase-snapshot@0.21.0 mcp             # or serve it over MCP
+npx -y codebase-snapshot@0.22.0 mcp             # or serve it over MCP
 ```
 
 An agent told only "use `npx codebase-snapshot`" can read the contract, follow its ordered

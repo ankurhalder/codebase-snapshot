@@ -10,8 +10,8 @@ This package started its public life as `@ankurhalder/codebase-snapshot`, which 
 moved to the unscoped name and **restarted at 0.9.0**, so the numbers below are not a continuation of
 the old line — `0.9.0` is newer than `4.4.1`, not older.
 
-The current line is **`0.21.x`, with literal sub-bumps**: every change ships as its own version,
-`0.21.0`, `0.21.1`, and so on. The number is not the promise; the entry below is. `1.0.0` is never
+The current line is **`0.22.x`, with literal sub-bumps**: every change ships as its own version,
+`0.22.0`, `0.22.1`, and so on. The number is not the promise; the entry below is. `1.0.0` is never
 released.
 
 GitHub carries a tag for every version and `main` carries every commit. **npm publication normally
@@ -27,6 +27,18 @@ Two versions exist on the registry that are not releases, and both are deprecate
 
 Deleting them requires account-level rights that the release pipeline does not have, so they are
 deprecated with an explanatory message instead. `latest` has pointed at 0.9.0 since it existed.
+
+---
+
+## 0.22.0
+
+**Change Guard: a silent-by-default check for the consumers, tests and routes an agent's edit did not touch.**
+
+- New `guard` command. It reuses the live index (or `--no-live`), takes `--paths`, `--diff` or the working tree against `HEAD`, and reports only what is outside the change: untouched consumers, candidate tests and affected routes. The report is capped at 10 consumers, 5 tests and 5 routes; `truncated` and `omitted` record what was cut, and the trust envelope says when coverage is partial.
+- New hook mode. `guard --hook claude|copilot|codex|raw` reads one host payload from stdin and writes the host-shaped `additionalContext`, or `{}` when there is nothing to report. It is fail-open: an error returns `{}` and a stderr note, so a broken guard cannot fail an agent turn.
+- New portable Agent Plugins 1.0 package under `agent-plugin/`: a `change-guard` skill, Claude and Copilot hook configs, and a pinned command. It calls the CLI instead of adding MCP tools, so it adds no tool-schema context until it has a gap to report.
+- New `docs/guard.md` and CLI reference entries. The command is in `describe`; the parser rejects `--hook` with `--paths`; `--max-chars` is bounded to 200-10000.
+- The hook text is capped at 1,200 characters by default. A clean check is one line in text mode and an empty object in hook mode. Tests cover consumers and tests, the Claude and Copilot response shapes, silence, and the character cap.
 
 ---
 

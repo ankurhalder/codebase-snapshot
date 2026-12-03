@@ -16,6 +16,8 @@ Every page on this site, grouped by the job you are doing. If you are new, start
 ## Core workflows
 
 - [Impact reports](impact.md) — what a change reaches and which tests to run.
+- [Change Guard](guard.md) — the untouched consumers, tests and routes after an edit, with a
+  hook mode for Claude Code, Copilot and Codex.
 - [Briefs](brief.md) — one redacted, bounded review pack.
 - [MCP server](mcp.md) — transports, sessions, resources and protocol details.
 - [MCP server for a codebase](mcp-server-for-codebase.md) — setup for Claude, Cursor and generic

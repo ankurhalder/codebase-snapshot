@@ -105,9 +105,9 @@ before it uploads — there is no separate CI matrix to wait for.
 
 ## Versions
 
-**The current line is `0.21.x`.** `0.21.0` is the breaking milestone that replaces the 27-tool MCP
+**The current line is `0.22.x`.** `0.21.0` is the breaking milestone that replaces the 27-tool MCP
 surface with seven focused tools and makes `impact` and `brief` usable without a prior `generate`.
-Every change ships as its own version — `0.21.0`, `0.21.1`, and so on. The number is not the
+Every change ships as its own version — `0.22.0`, `0.22.1`, and so on. The number is not the
 promise; the changelog entry is. Never `1.0.0`. `sync-docs` keeps every marked surface at the same
 value, and `pack-check` fails when the lockfile disagrees.
 

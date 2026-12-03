@@ -11,6 +11,8 @@ import {
   resolveImpactChanges,
 } from "./impact.js";
 import type { ImpactReport } from "./impact.js";
+import { buildGuardReport, parseGuardHookInput, renderGuardHook, renderGuardText } from "./guard.js";
+import type { GuardClient } from "./guard.js";
 import { buildLiveIndex } from "./live-index.js";
 import { buildBrief, briefFromPaths } from "./brief.js";
 import { planTestRun, runTestPlan } from "./runner.js";
@@ -87,6 +89,7 @@ import type {
   OutputFormat,
   PromptTask,
   ResolvedSnapshotConfig,
+  TrustEnvelope,
 } from "./types.js";
 import { auditSnapshot, type HealthReport } from "./auditor/health.js";
 import { escapeControls, formatNumber, inlineCode } from "./terminal.js";
@@ -102,6 +105,7 @@ type Command =
   | "health"
   | "report"
   | "impact"
+  | "guard"
   | "brief"
   | "init"
   | "setup"
@@ -120,6 +124,7 @@ const COMMAND_ALIASES = new Map<string, Command>([
   ["health", "health"],
   ["report", "report"],
   ["impact", "impact"],
+  ["guard", "guard"],
   ["brief", "brief"],
   ["init", "init"],
   ["setup", "setup"],
@@ -139,6 +144,7 @@ const COMMAND_ARITY: Record<Command, number> = {
   health: 0,
   report: 0,
   impact: 0,
+  guard: 0,
   brief: 1,
   init: 0,
   setup: 0,
@@ -186,6 +192,9 @@ export const CLI_OPTIONS = {
   "changed-since": { type: "string" },
   diff: { type: "string" },
   paths: { type: "string" },
+  hook: { type: "string" },
+  changed: { type: "boolean" },
+  "max-chars": { type: "string" },
   depth: { type: "string" },
   "max-results": { type: "string" },
   "no-cache": { type: "boolean" },
@@ -262,6 +271,7 @@ Commands:
   init                 Generate a starter snapshot.config file
   report               Print codebase health, layer metrics, and secret audit
   impact               Report changed files, transitive importers, routes and candidate tests
+  guard                Check a change for untouched consumers, tests and routes (hook-aware)
   brief                One redacted review pack: impact, diff hunks and bounded source windows
   explain <path>       Show how one path would be treated: layer, kind, part, skips
   diff <a> <b>         Compare two snapshots (directories or manifest.json files)
@@ -357,6 +367,11 @@ Options:
   --tests-paths                 Print candidate test paths, one per line
   --run                         Run the detected test runner (text format only)
   --precise                     Add bounded compiler-resolved symbol references
+
+  guard only:
+  --hook <client>               Read one hook payload from stdin: claude | copilot | codex | raw
+  --changed                     Check the working tree against HEAD (default when no --hook)
+  --max-chars <n>               Cap the model-facing hook text (default 1200, max 10000)
   --include-imports             Include outgoing imports of changed files
   --include-cycles              Include import cycles in the impacted subgraph
   --no-live                     Require the persisted snapshot instead of the live index
@@ -469,6 +484,12 @@ interface ParsedInvocation {
   diff?: string;
   /** `impact`: explicit repository-relative paths to treat as the change. */
   paths?: string[];
+  /** `guard`: shape the response for this hook host instead of printing a report. */
+  hook?: GuardClient;
+  /** `guard`: compare the working tree with HEAD when no --hook is given. */
+  changed: boolean;
+  /** `guard`: cap on the model-facing hook text. */
+  maxChars?: number;
   /** `impact`: reverse-import hops to follow. */
   depth?: number;
   /** `impact`: cap on affected files. */
@@ -605,6 +626,10 @@ export function parseCountOption(
     throw new UsageError(`--${optionName} must be at least ${minimum}, received "${raw}".`);
   }
   return value;
+}
+
+function isGuardClient(value: string): value is GuardClient {
+  return value === "claude" || value === "copilot" || value === "codex" || value === "raw";
 }
 
 /** `--prompt-task`: an unknown job is a usage error, never a silent default. */
@@ -845,6 +870,26 @@ export function parseCliArgs(argv: string[]): ParsedInvocation {
       );
     }
   }
+  const rawHook = values.hook === undefined ? undefined : String(values.hook);
+  if (rawHook !== undefined && !isGuardClient(rawHook)) {
+    throw new UsageError(
+      `--hook must be one of: claude, copilot, codex, raw (received "${rawHook}").`
+    );
+  }
+  if (rawHook !== undefined) {
+    if (paths !== undefined || rawDiff !== undefined) {
+      throw new UsageError(
+        "guard --hook reads the changed paths from its stdin payload; do not pass --paths or --diff."
+      );
+    }
+    if (values.changed === true) {
+      throw new UsageError("guard --hook already runs on the payload; do not pass --changed.");
+    }
+  }
+  const maxChars = parseCountOption(values["max-chars"] as string | undefined, "max-chars", 200);
+  if (maxChars !== undefined && maxChars > 10000) {
+    throw new UsageError(`--max-chars must be at most 10000, received ${maxChars}.`);
+  }
   if (command === "impact" || command === "brief") {
     if (rawDiff !== undefined && paths !== undefined) {
       throw new UsageError("impact accepts either --diff <ref> or --paths <a,b>, not both.");
@@ -1063,6 +1108,9 @@ export function parseCliArgs(argv: string[]): ParsedInvocation {
     changedSince: values["changed-since"] === undefined ? undefined : String(values["changed-since"]),
     diff: rawDiff,
     paths,
+    hook: rawHook === undefined ? undefined : (rawHook as GuardClient),
+    changed: values.changed === true,
+    maxChars,
     depth,
     maxResults,
     // `undefined` when the flag was not given, never `false`.
@@ -2146,6 +2194,91 @@ function guardClosedStdout(): void {
   });
 }
 
+/** Reads one bounded stdin document for a hook invocation. */
+async function readStdin(limit = 1024 * 1024): Promise<string> {
+  const chunks: Buffer[] = [];
+  let size = 0;
+  for await (const chunk of process.stdin) {
+    const buffer = Buffer.isBuffer(chunk) ? chunk : Buffer.from(String(chunk));
+    size += buffer.length;
+    if (size > limit) throw new Error("the hook payload exceeds 1 MiB");
+    chunks.push(buffer);
+  }
+  return Buffer.concat(chunks).toString("utf8");
+}
+
+/**
+ * guard: the check an agent runs after an edit.
+ *
+ * Hook mode is fail-open. A guard that crashes the agent's turn is worse than a
+ * guard that misses one warning, so an error becomes an empty response and a
+ * stderr note; the direct command still fails loudly.
+ */
+async function runGuardCommand(
+  invocation: ParsedInvocation,
+  resolved: ResolvedSnapshotConfig
+): Promise<number> {
+  const client = invocation.hook;
+  try {
+    let paths = invocation.paths;
+    let event = "PostToolUse";
+    if (client !== undefined) {
+      const parsed = parseGuardHookInput(client, await readStdin(), resolved.cwd);
+      paths = parsed.paths;
+      event = parsed.event;
+      if (paths.length === 0) {
+        process.stdout.write("{}\n");
+        return 0;
+      }
+    }
+    const changes = resolveImpactChanges(resolved.cwd, {
+      ...(paths === undefined ? { diff: invocation.diff ?? "HEAD" } : { paths }),
+    });
+    const manifestPath = path.resolve(resolved.cwd, resolved.outDir, "manifest.json");
+    let manifest: Manifest;
+    let trust: TrustEnvelope | undefined;
+    if (invocation.noLive) {
+      if (!fs.existsSync(manifestPath)) {
+        if (client !== undefined) {
+          warn("guard: no snapshot manifest; the hook was skipped.");
+          process.stdout.write("{}\n");
+          return 0;
+        }
+        return fail(
+          invocation.format,
+          "Manifest not found at " + manifestPath + ". Run generate first, or omit --no-live."
+        );
+      }
+      manifest = loadManifest(manifestPath);
+    } else {
+      const live = await buildLiveIndex(resolved, { useDiskCache: !invocation.noCache });
+      manifest = live.manifest;
+      trust = live.trust;
+    }
+    const impact = computeImpact({
+      manifest,
+      cwd: resolved.cwd,
+      changes,
+      manifestPath,
+      ...(trust === undefined ? {} : { trust }),
+    });
+    const report = buildGuardReport(impact);
+    if (client !== undefined) {
+      process.stdout.write(renderGuardHook(report, client, event, invocation.maxChars ?? 1200) + "\n");
+      return 0;
+    }
+    emit(invocation.format, report, () => info(renderGuardText(report)));
+    return 0;
+  } catch (err) {
+    if (client !== undefined) {
+      warn("guard: " + (err as Error).message + " (hook skipped)");
+      process.stdout.write("{}\n");
+      return 0;
+    }
+    return fail(invocation.format, (err as Error).message);
+  }
+}
+
 /**
  * Runs one invocation, and mentions a newer release when there is one.
  *
@@ -2435,6 +2568,10 @@ async function runCommand(argv: string[]): Promise<number> {
     // An unusable setting is a hard error, never a fallback — and a JSON consumer still receives
     // exactly one document rather than a stack trace on stderr and an empty stdout.
     return fail(invocation.format, (err as Error).message);
+  }
+
+  if (invocation.command === "guard") {
+    return await runGuardCommand(invocation, resolved);
   }
 
   if (invocation.command === "validate") {
