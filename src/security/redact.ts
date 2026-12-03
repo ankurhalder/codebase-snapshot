@@ -934,6 +934,9 @@ function redactStructuredValues(
 const DOCKERFILE_ENV =
   /^([ \t]*)(ENV|ARG)([ \t]+)([A-Za-z_][A-Za-z0-9_]*)([ \t]*=[ \t]*|[ \t]+)(\S.*)$/i;
 
+/** `ENV \` / `ARG \` with the first variable on a continuation line. */
+const DOCKERFILE_LEADING_CONTINUATION = /^([ \t]*)(ENV|ARG)[ \t]*\\[ \t]*$/i;
+
 /**
  * Masks `ENV API_KEY value` in a Dockerfile.
  *
@@ -996,6 +999,46 @@ function firstSensitiveAssignment(
   return null;
 }
 
+/** Masks the value at `found` and every later physical line of a continued Docker instruction. */
+function maskDockerAssignment(
+  segments: string[],
+  start: number,
+  end: number,
+  found: { at: number; valueStart: number }
+): void {
+  for (let at = start; at <= end; at += 2) {
+    if (at < found.at) continue;
+    const body = segments[at] ?? "";
+    const keep = endsWithDockerContinuation(body);
+    segments[at] =
+      at === found.at
+        ? body.slice(0, found.valueStart) + REDACTION_MARKER + (keep ? " \\" : "")
+        : maskLineContent(body.replace(/\\[ \t]*$/, "")) + (keep ? " \\" : "");
+  }
+}
+
+/** The first space-separated `KEY value` credential on a continued instruction. */
+function firstSpaceSeparatedSecret(
+  segments: string[],
+  start: number,
+  end: number
+): { at: number; valueStart: number } | null {
+  for (let at = start; at <= end; at += 2) {
+    const body = segments[at] ?? "";
+    const match = /^([ \t]*)([A-Za-z_][A-Za-z0-9_]*)([ \t]+)(\S.*)$/.exec(body);
+    if (match === null) continue;
+    if (!CREDENTIAL_KEY_TAIL.test(match[2] ?? "")) continue;
+    const value = (match[4] ?? "").replace(/\\[ \t]*$/, "").trim();
+    if (isBenignDockerValue(value)) continue;
+    return {
+      at,
+      valueStart:
+        (match[1] ?? "").length + (match[2] ?? "").length + (match[3] ?? "").length,
+    };
+  }
+  return null;
+}
+
 function redactDockerfileEnv(
   text: string,
   filePath: string | undefined,
@@ -1006,6 +1049,34 @@ function redactDockerfileEnv(
   for (let index = 0; index < segments.length; index += 2) {
     const line = segments[index];
     if (line === undefined) continue;
+    // `ENV \` puts the first variable on the next physical line. The per-line matcher below
+    // cannot see it, and the generic rules skip a line that has no `KEY=` at all, so a secret on
+    // the continuation used to reach the part in clear.
+    const leading = DOCKERFILE_LEADING_CONTINUATION.exec(line);
+    if (leading !== null) {
+      let end = index;
+      let current = line;
+      while (endsWithDockerContinuation(current) && end + 2 < segments.length) {
+        end += 2;
+        current = segments[end] ?? "";
+      }
+      const found = firstSensitiveAssignment(segments, index, end);
+      if (found !== null) {
+        maskDockerAssignment(segments, index, end, found);
+        recordFinding(found.at / 2 + 1, ["dockerfile-env-secret"]);
+      } else {
+        const spaced = firstSpaceSeparatedSecret(segments, index + 2, end);
+        if (spaced !== null) {
+          const body = segments[spaced.at] ?? "";
+          const keep = endsWithDockerContinuation(body);
+          segments[spaced.at] =
+            body.slice(0, spaced.valueStart) + REDACTION_MARKER + (keep ? " \\" : "");
+          recordFinding(spaced.at / 2 + 1, ["dockerfile-env-secret"]);
+        }
+      }
+      index = end;
+      continue;
+    }
     const match = DOCKERFILE_ENV.exec(line);
     if (match === null) continue;
     // The modern KEY=VALUE form can put several variables on one instruction. Checking only the
@@ -1021,15 +1092,7 @@ function redactDockerfileEnv(
       }
       const found = firstSensitiveAssignment(segments, index, end);
       if (found === null) continue;
-      for (let at = index; at <= end; at += 2) {
-        if (at < found.at) continue;
-        const body = segments[at] ?? "";
-        const keep = endsWithDockerContinuation(body);
-        segments[at] =
-          at === found.at
-            ? body.slice(0, found.valueStart) + REDACTION_MARKER + (keep ? " \\" : "")
-            : maskLineContent(body.replace(/\\[ \t]*$/, "")) + (keep ? " \\" : "");
-      }
+      maskDockerAssignment(segments, index, end, found);
       recordFinding(found.at / 2 + 1, ["dockerfile-env-secret"]);
       index = end;
       continue;
@@ -1524,7 +1587,10 @@ function isShellFile(filePath: string | undefined): boolean {
 }
 
 function isShellReference(value: string): boolean {
-  return /^\$(?:[A-Za-z_][A-Za-z0-9_]*|\{[^}]*\}|\([^)]*\))$/.test(value);
+  // Only a plain `${NAME}` is a reference. `${NAME:-fallback}`, `${NAME:=fallback}` and the
+  // other operators carry a literal after the colon; treating the whole expansion as a
+  // reference skipped redaction exactly when the fallback held the credential.
+  return /^\$(?:[A-Za-z_][A-Za-z0-9_]*|\{[A-Za-z_][A-Za-z0-9_]*\}|\([^)]*\))$/.test(value);
 }
 
 /**

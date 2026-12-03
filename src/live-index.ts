@@ -391,7 +391,38 @@ function readRedacted(
   if (isSensitivePath(normalized)) return null;
   const lookup = CASE_INSENSITIVE_PATHS ? normalized.toLowerCase() : normalized;
   if (!allowedFiles.has(lookup)) return null;
-  const read = readConfinedBytes(config.cwd, normalized, MAX_READ_BYTES);
+  let read = readConfinedBytes(config.cwd, normalized, MAX_READ_BYTES);
+  if (!read.ok && read.reason === "not-file") {
+    // `collectFiles` admits a file symlink whose canonical target is in the root, regular and
+    // non-sensitive. `readConfinedBytes` refuses every symlink by design, so the live index
+    // listed a file it could never read. Resolve the alias once and read the canonical target,
+    // re-checking that the target is itself an admitted, non-sensitive path — the confinement
+    // rule stays exactly the same.
+    try {
+      const alias = path.join(config.cwd, normalized);
+      if (fs.lstatSync(alias).isSymbolicLink()) {
+        const rootReal = fs.realpathSync(config.cwd);
+        const targetReal = fs.realpathSync(alias);
+        const targetRelative = path.relative(rootReal, targetReal).split(path.sep).join("/");
+        if (
+          targetRelative === "" ||
+          targetRelative === ".." ||
+          targetRelative.startsWith("../") ||
+          path.isAbsolute(targetRelative) ||
+          isSensitivePath(targetRelative)
+        ) {
+          return null;
+        }
+        const targetLookup = CASE_INSENSITIVE_PATHS
+          ? targetRelative.toLowerCase()
+          : targetRelative;
+        if (!allowedFiles.has(targetLookup)) return null;
+        read = readConfinedBytes(config.cwd, targetRelative, MAX_READ_BYTES);
+      }
+    } catch {
+      return null;
+    }
+  }
   if (!read.ok) return null;
   const decoded = decodeText(read.bytes);
   if (decoded.binary) return null;

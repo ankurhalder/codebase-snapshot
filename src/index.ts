@@ -699,6 +699,18 @@ function verifyInMemory(
         );
       }
     }
+    // The same bound `validate` applies, checked before the snapshot is written: a byte-clipped
+    // single-line file emits its one source line plus an omission notice, and the notice is the
+    // only line `includedLines` may add. Disagreeing here was how `generate` exited 0 on a
+    // manifest every consumer then rejected.
+    if (
+      typeof file.includedLines === "number" &&
+      file.includedLines > file.lines + 1
+    ) {
+      errors.push(
+        `${file.relativePath} records ${file.includedLines} included line(s) for a ${file.lines}-line file.`
+      );
+    }
   }
   const partNames = new Set(parts.map((part) => part.filename));
 
@@ -3331,7 +3343,12 @@ export function generateSnapshot(
     }
   }
 
-  const partitioned = partitionByBudget(files, config, fingerprint);
+  // `indexOnly` exists for live reads, which never touch parts[]. `maxParts` can be
+  // unsatisfiable (fewer parts than per-layer buckets) and `partitionByBudget` throws after
+  // up to nine probes; that crashed every live tool on a repository whose *written* layout
+  // could not converge. Partition once at the configured budgets and skip the count search.
+  const partitionConfig = indexOnly ? { ...config, maxParts: null } : config;
+  const partitioned = partitionByBudget(files, partitionConfig, fingerprint);
   const parts = partitioned.parts;
   // Byte-budget truncation happens inside the partitioner, so preview counts
   // must be derived from the final state of `files`, not from the scan loop.

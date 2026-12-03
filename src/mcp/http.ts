@@ -5,6 +5,7 @@ import { buildTools } from "./tools.js";
 import { GENERATOR_VERSION } from "../version.js";
 import { parseBearerToken } from "../auth.js";
 import type { McpServer } from "./server.js";
+import { isJsonObject, META_KEYS } from "./protocol.js";
 import type { JsonRpcId, JsonRpcResponse } from "./protocol.js";
 import { modernHttpStatus, validateModernHttpHeaders } from "./http-headers.js";
 
@@ -143,9 +144,9 @@ export function createMcpHttpHandler(options: McpHttpHandlerOptions): McpHttpHan
   // Modern Streamable HTTP is stateless: each POST gets a fresh McpServer. A cancellation is a
   // separate POST, so a fresh server's empty map can never reach the call it is meant to stop.
   // Keep one map per client scope, bounded so abandoned scopes cannot grow without limit.
-  const modernCancellations = new Map<string, Map<JsonRpcId, () => void>>();
+  const modernCancellations = new Map<string, Map<JsonRpcId, Set<() => void>>>();
   const MAX_MODERN_SCOPES = 64;
-  const modernCancellationMap = (scope: string): Map<JsonRpcId, () => void> => {
+  const modernCancellationMap = (scope: string): Map<JsonRpcId, Set<() => void>> => {
     let map = modernCancellations.get(scope);
     if (map !== undefined) return map;
     if (modernCancellations.size >= MAX_MODERN_SCOPES) {
@@ -156,7 +157,7 @@ export function createMcpHttpHandler(options: McpHttpHandlerOptions): McpHttpHan
     modernCancellations.set(scope, map);
     return map;
   };
-  const createMcp = (cancellations?: Map<JsonRpcId, () => void>): McpServer =>
+  const createMcp = (cancellations?: Map<JsonRpcId, Set<() => void>>): McpServer =>
     createServer({
       cwd: options.cwd,
       log,
@@ -166,6 +167,29 @@ export function createMcpHttpHandler(options: McpHttpHandlerOptions): McpHttpHan
       ...(cancellations === undefined ? {} : { cancellations }),
       ...(options.noConfig === true ? { noConfig: true } : {}),
     });
+  /**
+   * The client's self-description, when the modern envelope carries one.
+   *
+   * Stateless HTTP has no session to separate two callers on the same address, and two IDE
+   * windows with the same SDK produce the same user-agent. `clientInfo` is the only
+   * per-client identity the protocol offers; including it keeps their cancellation maps apart.
+   */
+  const clientScopeHint = (message: unknown): string => {
+    const items = Array.isArray(message) ? message : [message];
+    for (const item of items) {
+      if (!isJsonObject(item)) continue;
+      const params = item.params;
+      if (!isJsonObject(params)) continue;
+      const meta = params._meta;
+      if (!isJsonObject(meta)) continue;
+      const info = meta[META_KEYS.clientInfo];
+      if (!isJsonObject(info)) continue;
+      const name = typeof info.name === "string" ? info.name : "";
+      const version = typeof info.version === "string" ? info.version : "";
+      if (name !== "" || version !== "") return "client:" + name + "@" + version;
+    }
+    return "";
+  };
   const toolCount = buildTools().length;
 
   const mcpSessions = new Map<string, { server: McpServer; lastSeen: number }>();
@@ -614,7 +638,11 @@ export function createMcpHttpHandler(options: McpHttpHandlerOptions): McpHttpHan
         // `Mcp-Session-Id` header is ignored rather than looked up. Sharing the anonymous pool
         // with a co-located legacy client would let that client's initialize overwrite the era
         // state, so a fresh dispatcher is the only state the request is entitled to.
-        const scope = supplied !== "" ? "session:" + supplied : "anonymous:" + anonymousKey(request);
+        const hint = clientScopeHint(message);
+        const scope =
+          supplied !== ""
+            ? "session:" + supplied
+            : "anonymous:" + anonymousKey(request) + (hint === "" ? "" : "|" + hint);
         server = createMcp(modernCancellationMap(scope));
       } else if (supplied !== "") {
         const now = Date.now();

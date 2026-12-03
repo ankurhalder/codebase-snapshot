@@ -79,6 +79,19 @@ test("the Claude hook targets edits and pins the published CLI", () => {
   assert.ok(command.includes("codebase-snapshot@" + published + " "), "hook pins " + published);
 });
 
+test("the shipped skill documents the guard report it receives", () => {
+  const skill = fs.readFileSync(
+    path.join(PLUGIN, "skills/change-guard/SKILL.md"),
+    "utf8"
+  );
+  for (const field of ["gaps", "confidence", "trust.coverage", "truncated", "omitted", "changed"]) {
+    assert.ok(skill.includes("`" + field + "`"), "SKILL.md documents " + field);
+  }
+  for (const legacy of ["untouchedConsumers", "candidateTests", "symbol-resolved"]) {
+    assert.equal(skill.includes(legacy), false, "SKILL.md must not name " + legacy);
+  }
+});
+
 test("the MCP registry publish waits for the npm release", () => {
   const workflow = fs.readFileSync(".github/workflows/publish-mcp.yml", "utf8");
   assert.match(workflow, /workflow_run:/);

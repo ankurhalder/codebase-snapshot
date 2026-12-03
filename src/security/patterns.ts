@@ -499,7 +499,7 @@ export const DEFAULT_SECRET_PATTERNS: SecretRule[] = [
     // query parameter or `$VARIABLE` reference is not an assignment).
     rule: "credential-assignment-unquoted",
     pattern: new RegExp(
-      `(?:${QUOTED_CREDENTIAL_KEY}|${UNQUOTED_STRONG_NAME})\\s{0,8}${ASSIGN}\\s{0,8}${NOT_A_LITERAL_VALUE}${UNQUOTED_LITERAL}|(?<=${UNQUOTED_STRONG_NAME}\\s{0,8}=(?!=)\\s{0,8})(?![\\s#$"'\`])[^\\s]{1,}|(?<=${UNQUOTED_STRONG_NAME}\\s{0,8}:[ \t]{1,8})(?![ \t]*["'\`])(?![ \t]*[|>])${NOT_A_LITERAL_VALUE}[^\r\n#]{1,300}`,
+      `(?:${QUOTED_CREDENTIAL_KEY}|${UNQUOTED_STRONG_NAME})\\s{0,8}${ASSIGN}\\s{0,8}${NOT_A_LITERAL_VALUE}${UNQUOTED_LITERAL}|(?<=${UNQUOTED_STRONG_NAME}\\s{0,8}=(?!=)\\s{0,8})(?![\\s#$"'\`])[^\\s]{1,}|(?<=${UNQUOTED_STRONG_NAME}\\s{0,8}:[ \t]{1,8})(?![ \t]*["'\`])(?![ \t]*[|>])(?![ \t]*\\$\\{[A-Za-z_][A-Za-z0-9_]*[:}#%/])${NOT_A_LITERAL_VALUE}[^\r\n#]{1,300}`,
       "i"
     ),
     valueGroup: 1,
@@ -560,7 +560,12 @@ export const DEFAULT_SECRET_PATTERNS: SecretRule[] = [
     pattern: new RegExp(
       // The operator set deliberately omits `?`: `${VAR:?message}` is an error message in shell
       // and Compose, not a fallback value, and masking it hid the sentence a user is meant to read.
-      `(?:["']${STRONG_CREDENTIAL_NAME}["']|${NOT_AFTER_QUOTE}${STRONG_CREDENTIAL_NAME})\\s{0,8}${ASSIGN}\\s{0,8}["'\`]?\\$\\{[A-Za-z_][A-Za-z0-9_]*:?[-=+]([^}"\`\\r\\n]{2,512})\\}["'\`]?`,
+      // The fallback may itself be quoted — `${VAR:-"prodSecret"}` is standard POSIX shell
+      // and Docker Compose — so the capture takes everything between the operator and the
+      // closing brace. Quotes are part of the value here: masking the whole fallback is
+      // correct, and it keeps a quoted default from slipping between the two quote-aware
+      // rules.
+      `(?:["']${STRONG_CREDENTIAL_NAME}["']|${NOT_AFTER_QUOTE}${STRONG_CREDENTIAL_NAME})\\s{0,8}${ASSIGN}\\s{0,8}["'\`]?\\$\\{[A-Za-z_][A-Za-z0-9_]*:?[-=+]([^}\\r\\n]{2,512})\\}["'\`]?`,
       "i"
     ),
     valueGroup: 1,

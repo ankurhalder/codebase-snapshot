@@ -151,7 +151,7 @@ const TITLES = {
   "vs-repomix": "repomix alternative: codebase-snapshot compared",
   "vs-gitingest": "gitingest alternative: a verifiable CLI snapshot",
   "vs-code2prompt": "code2prompt alternative: artefact versus prompt",
-  tools: "MCP tools for codebase context: 7 read-only calls",
+  tools: "MCP tools for codebase context: 7 calls, 6 read-only",
   health: "Snapshot health: hashes, secrets and drift checks",
   serve: "Local snapshot server and MCP endpoint",
   remote: "Snapshot a remote Git repository safely",
@@ -666,7 +666,7 @@ function softwareNode(description, dates) {
       "Secret redaction and snapshot health audit",
       "Drift validation that exits non-zero",
       "Symbol-pruned change impact and candidate tests",
-      "A local MCP server with seven read-only tools",
+      "A local MCP server with six read-only tools and one writable generate tool",
     ],
     sameAs: [
       REPO,

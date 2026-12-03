@@ -179,6 +179,7 @@ export function resolveDiffChangedLines(
     "--no-color",
     "--no-ext-diff",
     "--no-renames",
+    "--relative",
     base,
     ...(files === undefined || files.length === 0 ? [] : ["--", ...files]),
   ];

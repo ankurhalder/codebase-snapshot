@@ -48,7 +48,10 @@ export interface McpServerOptions {
   /** Writes a JSON-RPC notification. Present on transports that can carry one mid-call. */
   notify?: (message: JsonObject) => void;
   /** Shared registry so stateless modern HTTP requests can cancel an earlier request. */
-  cancellations?: Map<JsonRpcId, () => void>;
+  /** In-flight cancellation hooks, keyed by the JSON-RPC id a client may quote. A set because a
+   * stateless transport can legitimately see two concurrent clients use `id: 1`; one finishing
+   * must not remove the other's hook. */
+  cancellations?: Map<JsonRpcId, Set<() => void>>;
 }
 
 export interface McpServer {
@@ -103,7 +106,7 @@ export function createMcpServer(options: McpServerOptions): McpServer {
   });
 
   /** Cancellations registered by the running call, keyed by the request id a client quotes. */
-  const cancellations = options.cancellations ?? new Map<JsonRpcId, () => void>();
+  const cancellations = options.cancellations ?? new Map<JsonRpcId, Set<() => void>>();
 
   function handleNotification(method: string, params: JsonObject | undefined): void {
     // `notifications/initialized` and `notifications/cancelled` are the only ones we expect. The
@@ -113,10 +116,10 @@ export function createMcpServer(options: McpServerOptions): McpServer {
     if (method === "notifications/cancelled") {
       const requestId = params?.requestId;
       if (typeof requestId === "string" || typeof requestId === "number") {
-        const cancel = cancellations.get(requestId);
-        if (cancel !== undefined) {
+        const pending = cancellations.get(requestId);
+        if (pending !== undefined) {
           cancellations.delete(requestId);
-          cancel();
+          for (const cancel of pending) cancel();
         }
       }
     }
@@ -227,7 +230,13 @@ export function createMcpServer(options: McpServerOptions): McpServer {
       ...options.context,
       // Always offered, so a long tool can be stopped whether or not the client asked for progress.
       onCancel: (cancel) => {
-        cancellations.set(id, cancel);
+        registeredCancel = cancel;
+        let pending = cancellations.get(id);
+        if (pending === undefined) {
+          pending = new Set();
+          cancellations.set(id, pending);
+        }
+        pending.add(cancel);
       },
       ...(progressToken === undefined || options.notify === undefined
         ? {}
@@ -244,6 +253,7 @@ export function createMcpServer(options: McpServerOptions): McpServer {
           }),
     };
     let outcome: ToolOutcome;
+    let registeredCancel: (() => void) | undefined;
     try {
       outcome = await tool.handler(args, callContext);
     } catch (error) {
@@ -255,8 +265,16 @@ export function createMcpServer(options: McpServerOptions): McpServer {
         modern
       );
     } finally {
-      // A cancelled call leaves nothing behind for a later cancellation to reach.
-      cancellations.delete(id);
+      // Remove only this call's hook. Deleting the whole id removed a concurrent call's hook in
+      // the shared stateless-HTTP map, so the client that had just finished made the still-running
+      // call uncancellable.
+      if (registeredCancel !== undefined) {
+        const pending = cancellations.get(id);
+        if (pending !== undefined) {
+          pending.delete(registeredCancel);
+          if (pending.size === 0) cancellations.delete(id);
+        }
+      }
     }
 
     return ok(

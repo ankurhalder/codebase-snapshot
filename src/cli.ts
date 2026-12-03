@@ -2702,7 +2702,7 @@ async function runCommand(argv: string[]): Promise<number> {
           });
           if (memberLoaded.errors.length === 0) {
             memberSecretRules =
-              resolveConfig(memberLoaded.config, undefined, repoDir).customSecretRules ?? [];
+              resolveConfig(memberLoaded.config, { cwd: repoDir }, repoDir).customSecretRules ?? [];
           }
         } catch {
           // A member config that cannot be read is already reflected in the member's health rows;
@@ -3021,8 +3021,8 @@ async function runCommand(argv: string[]): Promise<number> {
         const resolvedBase = resolveDiffBase(resolved.cwd, ref);
         const diffArgs =
           resolvedBase === null
-            ? ["-c", "core.quotepath=false", "-c", "diff.noprefix=false", "-c", "diff.mnemonicPrefix=false", "-c", "core.fsmonitor=false", "diff", "--cached", "--no-color", "--no-ext-diff", "--no-textconv", "-U3"]
-            : ["-c", "core.quotepath=false", "-c", "diff.noprefix=false", "-c", "diff.mnemonicPrefix=false", "-c", "core.fsmonitor=false", "diff", "--no-color", "--no-ext-diff", "--no-textconv", "-U3", resolvedBase, "--"];
+            ? ["-c", "core.quotepath=false", "-c", "diff.noprefix=false", "-c", "diff.mnemonicPrefix=false", "-c", "core.fsmonitor=false", "diff", "--cached", "--no-color", "--no-ext-diff", "--no-textconv", "--relative", "-U3"]
+            : ["-c", "core.quotepath=false", "-c", "diff.noprefix=false", "-c", "diff.mnemonicPrefix=false", "-c", "core.fsmonitor=false", "diff", "--no-color", "--no-ext-diff", "--no-textconv", "--relative", "-U3", resolvedBase, "--"];
         const result = spawnSync("git", diffArgs, {
           cwd: resolved.cwd,
           encoding: "utf8",

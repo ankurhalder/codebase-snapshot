@@ -14,8 +14,9 @@ easier to trust when you can see who made it, how it was tested, and how to corr
   whose body was shortened, with the missing line ranges.
 - A secret redactor that masks matched values in place, and an audit that re-scans the result.
 - A validator that re-hashes the tree and exits non-zero when the snapshot no longer matches it.
-- A live index and an MCP server with seven read-only tools, so an agent can ask for the one
-  file, symbol or impact report it needs instead of reading the whole repository.
+- A live index and an MCP server with seven tools — six read-only and one writable
+  (`snapshot_generate`) — so an agent can ask for the one file, symbol or impact report it needs
+  instead of reading the whole repository.
 - A small, dependency-light TypeScript package: one runtime dependency, no native binary.
 
 ## What this project is not

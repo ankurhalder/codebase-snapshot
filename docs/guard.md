@@ -37,7 +37,7 @@ qoder plugins install codebase-snapshot-change-guard
 ~~~
 
 Claude Code and Qoder install the `PostToolUse` hook together with the plugin; Copilot uses
-`com.github.copilot/hooks/hooks.json`; Codex and Devin install the skill, which calls the guard
+`com.github.copilot/hooks.json`; Codex and Devin install the skill, which calls the guard
 when the policy says to. A host without a marketplace can copy `~/.agents/skills/change-guard`
 and use the hook block below.
 

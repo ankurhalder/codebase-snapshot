@@ -531,7 +531,9 @@ export async function startWebServer(options: ServeOptions): Promise<ServeHandle
             // The CLI and MCP pass the project's custom secret rules into the audit. Serve used
             // to run only the built-in patterns, so a custom-pattern leak survived with a 100/100
             // score on the surface a browser user is most likely to trust.
-            const auditConfig = resolveConfig(runConfig, undefined, target);
+            // The root wins over the repository's own `cwd` key; serve never scans outside the
+            // directory it was started for, whatever the config says.
+            const auditConfig = resolveConfig(runConfig, { cwd: target }, target);
             const auditRules = auditConfig.customSecretRules ?? [];
             const audit = await analysisInWorker({
               task: "health",
@@ -618,7 +620,7 @@ export async function startWebServer(options: ServeOptions): Promise<ServeHandle
           if (loadedConfig.errors.length === 0 && loadedConfig.config !== null) {
             assertServerSafeConfig(loadedConfig.config, loadedConfig.file ?? repoDir);
             healthSecretRules =
-              resolveConfig(loadedConfig.config, undefined, repoDir).customSecretRules ?? [];
+              resolveConfig(loadedConfig.config, { cwd: repoDir }, repoDir).customSecretRules ?? [];
           }
         } catch {
           healthSecretRules = [];

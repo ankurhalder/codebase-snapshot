@@ -400,8 +400,12 @@ export function describeManifestShapeProblem(value: unknown): string | null {
         }
       }
       const lines = fields.lines as number;
-      if (fields.includedLines as number > lines) {
-        return 'an "incomplete" entry "includedLines" exceeds its "lines"';
+      // The emitted block may carry one omission-notice line, and `includedLines` counts the
+      // block rather than the source (see `IncompleteFile`). A byte-clipped single-line file
+      // therefore legitimately records `includedLines = lines + 1`; rejecting that made
+      // `validate` refuse a manifest `generate` had just written.
+      if (fields.includedLines as number > lines + 1) {
+        return 'an "incomplete" entry "includedLines" exceeds its "lines" by more than the notice line';
       }
       const ranges = fields.omittedRanges;
       if (!Array.isArray(ranges)) return 'an "incomplete" entry has no "omittedRanges" array';

@@ -983,7 +983,7 @@ test("a spread copy of a resolved config keeps its custom secret rules", () => {
   });
 
   // A spread loses the non-enumerable brand; the rules must NOT be dropped.
-  const spread = { ...resolved, maxPartBytes: 64 * 1024 };
+  const spread = { ...resolved, maxPartBytes: 64 * 1024, largeFileBytes: 64 * 1024 };
   assert.equal(isResolvedConfig(spread), true);
 
   const manifest = generateSnapshot(spread);

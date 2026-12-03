@@ -807,7 +807,7 @@ export function buildAgentContract(): AgentContract {
       {
         flag: "--port",
         type: "string",
-        default: "4789",
+        default: "4789 (mcp) / 4788 (serve)",
         appliesTo: optionAppliesTo("port"),
         summary: "mcp --http: port to bind. 0 picks an ephemeral port and prints it.",
       },
@@ -1214,7 +1214,7 @@ export function buildAgentContract(): AgentContract {
         { key: "maxParts", type: "number | null", default: null, summary: "Experimental: the most parts a snapshot may have. The per-part budget grows to fit, up to the run's own needs; the effective ceiling is recorded in manifest.budgets.maxPartBytes and may exceed maxPartBytes." },
         { key: "attachmentSlots", type: "number", default: 10, summary: "Files the destination accepts in one message (0 = no limit); PROMPT.md plans the delivery to fit. It does not change the payload, and it is not part of the config digest." },
         { key: "discovery", type: '"auto" | "git" | "walk"', default: "auto", summary: "How files are discovered; `walk` scans the tree and reads .gitignore directly when a .git directory cannot be listed." },
-        { key: "artifacts", type: "object", default: "all on except monolith", summary: "Per-artifact opt-out." },
+        { key: "artifacts", type: "object", default: "all on except monolith, diff, log and tokenTree", summary: "Per-artifact opt-out." },
         { key: "budgets", type: "object", default: "{ default, byLayer }", summary: "Per-layer byte budgets." },
         { key: "layersMode", type: '"merge" | "replace"', default: "merge", summary: "Whether custom layers extend or replace the preset's." },
         { key: "layers", type: "array", default: "preset layers", summary: "Custom layer rules (glob or RegExp)." },

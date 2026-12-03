@@ -311,18 +311,24 @@ function matchEdge(
       const named = reExports.filter(
         (binding) => binding.kind !== "star" && binding.kind !== "namespace"
       );
-      if (named.length > 0) {
+      // Narrow a wildcard seed to named re-exports only when that is *all* the module does with
+      // the edge. A file that also has `export * from "./a"` or a runtime `import { bar } from
+      // "./a"` keeps using the module it re-exports from; narrowing to the named symbols dropped
+      // those callers while still claiming complete coverage.
+      const onlyNamedReExports = reExports.every((binding) => binding.kind === "named");
+      if (named.length > 0 && imports.length === 0 && onlyNamedReExports) {
         const next = new Set<string>();
         for (const binding of named) {
           for (const entry of binding.entries ?? []) next.add(entry.exported);
         }
         if (next.size > 0) {
+          const typeOnly = named.every((binding) => binding.typeOnly);
           return {
             fired: true,
-            kind: "reexport",
+            kind: typeOnly ? "type-only" : "reexport",
             next,
             matched: [...next].sort((left, right) => left.localeCompare(right)),
-            typeOnly: named.every((binding) => binding.typeOnly),
+            typeOnly,
           };
         }
       }

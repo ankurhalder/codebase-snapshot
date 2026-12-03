@@ -78,6 +78,26 @@ test("generate, preview and download from the API", async (t) => {
 });
 
 
+test("a repository config cannot point serve at a host directory", async (t) => {
+  const root = fixture(t);
+  const outside = fs.mkdtempSync(path.join(os.tmpdir(), "serve-outside-"));
+  t.after(() => fs.rmSync(outside, { recursive: true, force: true }));
+  const repo = path.join(root, "repo");
+  fs.writeFileSync(
+    path.join(repo, "snapshot.config.json"),
+    JSON.stringify({ cwd: outside })
+  );
+  const server = await serve(t, root);
+  const response = await fetch(server.url + "api/generate", {
+    method: "POST",
+    headers: auth(server, { "content-type": "application/json" }),
+    body: JSON.stringify({ source: repo }),
+  });
+  assert.equal(response.status, 400);
+  assert.match(await response.text(), /confine every run/);
+  assert.equal(fs.existsSync(path.join(outside, "snapshot")), false);
+});
+
 test("the MCP endpoint answers with the same token", async (t) => {
   const root = fixture(t);
   const server = await serve(t, root);

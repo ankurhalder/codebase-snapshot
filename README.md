@@ -41,12 +41,11 @@ Ruby, C/C++, Vue, Svelte and Astro, without configuration.
 ```
 
 Codex: `codex plugin marketplace add ankurhalder/codebase-snapshot`, then
-`codex plugin add codebase-snapshot-change-guard@codebase-snapshot`. Copilot CLI and Devin install
-the same package with one command: `copilot plugin install ankurhalder/codebase-snapshot:agent-plugin`
-and `devin plugins install ankurhalder/codebase-snapshot#agent-plugin`. The plugin installs the
-[Change Guard](https://ankurhalder.github.io/codebase-snapshot/guard.html) skill. In Claude Code it
-also wires the post-edit hook; Codex reads the skill and calls the guard when the change warrants
-it. It reports what an edit left untouched and stays silent when the change is complete.
+`codex plugin add codebase-snapshot-change-guard@codebase-snapshot`. Copilot CLI and Devin use
+`copilot plugin install ankurhalder/codebase-snapshot:agent-plugin` and
+`devin plugins install ankurhalder/codebase-snapshot#agent-plugin`. The plugin installs the
+[Change Guard](https://ankurhalder.github.io/codebase-snapshot/guard.html) skill; in Claude Code it
+also wires the post-edit hook, and Codex calls the guard when the change warrants it.
 
 A **codebase snapshot** is not a copy of the repository: it is a bounded, indexed artefact — parts
 under a byte ceiling, a manifest that names every include and every skip, and a validator that can
@@ -74,11 +73,10 @@ Feeding a real repository to a model is awkward: files are too big, context wind
 and choosing what matters by hand neither scales nor repeats. This does it deterministically.
 
 - **A hard ceiling, not a target.** `maxPartBytes` is a limit, and nothing overflows it silently:
-  a file too big for a part becomes a head/tail excerpt with an omission marker, and `manifest.json`
-  records it in `incomplete[]` with the line ranges it lost.
+  a file too big for a part becomes a head/tail excerpt, and `incomplete[]` records the line ranges
+  it lost.
 - **An index, not just text.** `manifest.json` lists every included file with its layer, kind,
-  language, part, hash and a structural summary, every *excluded* file with the reason, and an
-  `incomplete[]` list of every file it could only emit in part, with the line ranges it lost.
+  language, part, hash and structural summary, and every *excluded* path with its reason.
 - **Provably current.** `validate` re-hashes the repository against the snapshot and exits non-zero
   on any drift, so a pipeline can gate on the context being fresh.
 - **Repeatable.** Two runs over unchanged input give byte-identical parts and the same
@@ -93,8 +91,7 @@ npm install -D codebase-snapshot      # or add it to a project
 ```
 
 `codebase-snapshot` is the canonical name to script against; `snapshot` is the short command a
-global install provides, and from a project dependency the same binary is `npx snapshot` or the
-`npm run snapshot` script `init` writes.
+global install provides.
 
 Requires **Node.js 18+**. Any npm client works — npm, yarn (classic and Berry with strict PnP), pnpm
 and bun. Published from GitHub Actions with [build
@@ -175,14 +172,11 @@ contain.
 - **The output directory is the tool's.** Each run is written to a scratch directory and swapped in
   atomically, and it refuses to replace a directory it did not create — `--out-dir src` cannot
   destroy source code.
-- **The brief travels with the payload.** `PROMPT.md` is a brief, not a packing slip: the job,
-  the system map the manifest can prove (layers, load-bearing modules, entry points, indexed
-  surfaces), the recent commit history as claims to verify rather than rediscover, the evidence bar,
-  the coverage owed, and calibration examples. Then the apparatus — this run's parts, partial files
-  with their missing line ranges, fingerprint, and the attachment arithmetic. The judgement half
-  can come from your own file (`brief`) and the job from `promptTask`. A prompt that names
-  the wrong snapshot is a lie that reads as current, so it is an artifact with a recorded digest and
-  `validate` fails when it is edited.
+- **The brief travels with the payload.** `PROMPT.md` carries the job, the system map the
+  manifest can prove, recent commits as claims to verify, the evidence bar, the coverage owed and
+  calibration examples, then this run's parts, partial files, fingerprint and attachment arithmetic.
+  The judgement half can come from your own `brief`, the job from `promptTask`; its digest is
+  validated, so an edited prompt is drift.
 - **Credential files are excluded by default** — `.env`, `*.pem`, `.npmrc`, `id_rsa`, `*.tfstate`
   and more — and secret-shaped strings inside ordinary files are redacted by masking only the
   matched span, never the whole line.
@@ -202,9 +196,8 @@ patterns and a recommended part budget.
 | Laravel (PHP) | Rails (Ruby) | Terraform / Docker infra | Docs-only |
 | generic fallback | | | |
 
-Non-TypeScript languages get import/export/class/function summaries rather than being treated as
-opaque text, and every summary is labelled `ast`, `structural` or `heuristic` so you know how much
-to trust it.
+Non-TypeScript languages get import/export/class/function summaries rather than opaque text, each
+labelled `ast`, `structural` or `heuristic`.
 
 → [Preset table and detection rules](https://github.com/ankurhalder/codebase-snapshot/blob/main/docs/configuration.md#project-presets)
 
@@ -220,6 +213,7 @@ to trust it.
 | `health` | Audit a snapshot's integrity and secrets; `--deep` replays every body. |
 | `serve` | Browser UI and the MCP endpoint on loopback. |
 | `impact --diff <ref>` | Changed files, symbol-pruned callers, routes and candidate tests from the live index. |
+| `guard` | What the change reaches that the diff does not; `--hook` stays fail-open. |
 | `brief` | One redacted review pack for a question, a diff or changed paths. |
 | `init` | Interactive (or `--yes`) setup that writes a self-documenting config. |
 | `explain <path>` | Why one path is included, which part it lands in, or why it was skipped. |

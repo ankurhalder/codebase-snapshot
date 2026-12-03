@@ -111,15 +111,26 @@ function truncateWithBudgetMarker(
   maxBytes: number,
   budget: number,
   originalLines: number
-): { content: string; isTruncated: boolean } {
+): { content: string; isTruncated: boolean; cutMidLine: boolean } {
   const base = content.replace(BUDGET_MARKER_SUFFIX, "");
   const truncated = truncateToBytes(base, Math.max(0, maxBytes));
-  if (!truncated.isTruncated) return { content: base, isTruncated: false };
+  if (!truncated.isTruncated) return { content: base, isTruncated: false, cutMidLine: false };
   const keptLines = countLines(truncated.content);
   const omitted = Math.max(1, Math.max(countLines(base), originalLines) - keptLines);
+  // A cut that lands exactly on a line terminator kept that line whole. Any other byte offset
+  // stopped inside a line, and that line belongs in `omittedRanges` even though its prefix is
+  // visible: the range describes lines not present **in full**.
+  const next = base[truncated.content.length];
+  const cutMidLine = next !== undefined && next !== "\n" && next !== "\r";
+  // Do not open an empty line before the notice when the cut already ended on a terminator.
+  // Counting that blank line as an emitted line made `includedLines` exceed `lines` by two,
+  // and the validator rejected the manifest the generator had just written.
+  const separator =
+    truncated.content.endsWith("\n") || truncated.content.endsWith("\r") ? "" : "\n";
   return {
-    content: `${truncated.content}\n... [${omitted} lines omitted: part budget ${budget} B] ...`,
+    content: `${truncated.content}${separator}... [${omitted} lines omitted: part budget ${budget} B] ...`,
     isTruncated: true,
+    cutMidLine,
   };
 }
 
@@ -270,7 +281,7 @@ export function partitionFilesForBuckets(
       section.file.originalLines
     );
     if (shrunk.isTruncated) {
-      applyTruncatedContent(section.file, shrunk.content, "part-budget");
+      applyTruncatedContent(section.file, shrunk.content, "part-budget", shrunk.cutMidLine);
       section.text = renderFileSection(section.file);
       section.byteSize = Buffer.byteLength(section.text, "utf8");
       assemblies.delete(group);
@@ -516,7 +527,7 @@ function prepareSection(
       file.originalLines
     );
     if (!truncated.isTruncated) return;
-    applyTruncatedContent(file, truncated.content, "part-budget");
+    applyTruncatedContent(file, truncated.content, "part-budget", truncated.cutMidLine);
     text = renderFileSection(file);
     byteSize = Buffer.byteLength(text, "utf8");
   };
@@ -638,7 +649,8 @@ const OMISSION_NOTICE_LINE = /^\.\.\. \[\d+ lines omitted: [^\]]*\] \.\.\.$/;
 function applyTruncatedContent(
   file: FileEntry,
   content: string,
-  reason: TruncationReason
+  reason: TruncationReason,
+  cutMidLine = false
 ): void {
   const keptLines = content
     .split("\n")
@@ -670,23 +682,29 @@ function applyTruncatedContent(
       .slice(noticeAt + 1)
       .filter((line) => !OMISSION_NOTICE_LINE.test(line) && line.trim() !== SECTION_TRUNCATION_NOTICE).length;
     const gapEnd = priorGap[0][1];
-    const headStart = Math.min(file.originalLines, headKept + 1);
+    // When the byte cut stopped inside a line, that line is not present in full and must be the
+    // first line of the omitted range. The `+ 1` below is right only for a cut on a terminator.
+    const headStart = Math.min(
+      file.originalLines,
+      cutMidLine ? Math.max(1, headKept) : headKept + 1
+    );
     const ranges: Array<[number, number]> = [];
     if (tailKept === 0) {
       ranges.push([headStart, file.originalLines]);
     } else {
       if (headStart <= gapEnd) ranges.push([headStart, gapEnd]);
-      const tailStart = gapEnd + tailKept + 1;
+      const tailStart = cutMidLine ? gapEnd + tailKept : gapEnd + tailKept + 1;
       if (tailStart <= file.originalLines) ranges.push([tailStart, file.originalLines]);
     }
     file.omittedRanges = ranges.length === 0 ? [[file.originalLines, file.originalLines]] : ranges;
   } else {
+    const firstOmitted = cutMidLine ? Math.max(1, keptLines) : keptLines + 1;
     file.omittedRanges =
       keptLines >= file.originalLines
         ? file.originalLines > 0
           ? [[file.originalLines, file.originalLines]]
           : []
-        : [[keptLines + 1, file.originalLines]];
+        : [[Math.min(firstOmitted, file.originalLines), file.originalLines]];
   }
   file.includedBytes = Buffer.byteLength(content, "utf8");
   file.includedLines = countBodyLines(content);

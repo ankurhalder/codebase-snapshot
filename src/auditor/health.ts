@@ -293,6 +293,54 @@ interface SummaryClaim {
   value: string;
 }
 
+/**
+ * Whether a summary claim is a faithful description of the emitted body.
+ *
+ * Three profiles synthesise a token that cannot appear verbatim in the source they summarise:
+ * Python's `from . import models` records `.models`, Terraform's `resource "aws_s3_bucket"
+ * "logs"` records `aws_s3_bucket.logs` (and `provider "aws"` records `provider:aws`), and a
+ * Markdown heading may have more than one space after its `#`s. The strict substring check
+ * called all three a lie on a perfectly valid snapshot.
+ */
+function summaryClaimAppears(
+  field: string,
+  value: string,
+  relativePath: string,
+  body: string
+): boolean {
+  if (body.includes(value)) return true;
+  const extension = (/\.[^./\\]+$/.exec(relativePath)?.[0] ?? "").toLowerCase();
+  if (
+    field === "imports" &&
+    /^\.+[A-Za-z_]/.test(value) &&
+    (extension === ".py" || extension === ".pyi")
+  ) {
+    const leaf = value.replace(/^\.+/, "");
+    return leaf.length > 0 && body.includes(leaf);
+  }
+  if (
+    (field === "classes" || field === "exports") &&
+    (extension === ".tf" || extension === ".tfvars") &&
+    value.includes(".")
+  ) {
+    return value.split(".").every((part) => part.length > 0 && body.includes(part));
+  }
+  if (
+    field === "imports" &&
+    (extension === ".tf" || extension === ".tfvars") &&
+    value.startsWith("provider:")
+  ) {
+    const provider = value.slice("provider:".length);
+    return provider.length > 0 && body.includes(provider);
+  }
+  if (field === "headings" && value.trimStart().startsWith("#")) {
+    const collapsedBody = body.replace(/^([ \t]*#{1,6})[ \t]+/gm, "$1 ");
+    const collapsedValue = value.replace(/^([ \t]*#{1,6})[ \t]+/, "$1 ");
+    return collapsedBody.includes(collapsedValue);
+  }
+  return false;
+}
+
 /** Every testable claim a summary makes about the file's contents. */
 function summaryClaims(
   summary: NonNullable<Manifest["files"][number]["summary"]>
@@ -698,7 +746,7 @@ export function auditSnapshot(options: HealthOptions): HealthReport {
         continue;
       }
       claimsChecked += 1;
-      if (!body.includes(claim.value)) {
+      if (!summaryClaimAppears(claim.field, claim.value, file.relativePath, body)) {
         summaryProblems.push(file.relativePath + " (" + claim.field + ")");
       }
     }
@@ -1518,17 +1566,24 @@ export function auditSnapshot(options: HealthOptions): HealthReport {
     )
   );
 
-  const overBudget = manifest.parts.filter(
-    (part) => part.byteSize > manifest.budgets.maxPartBytes
-  );
+  // Each part was built for a specific budget. With `budgets.byLayer` the manifest's
+  // `maxPartBytes` is only the default bucket: checking every part against it warned about a
+  // larger layer's legitimate part and missed a smaller layer's overrun.
+  const budgetFor = (part: Manifest["parts"][number]): number =>
+    typeof part.budgetBytes === "number" ? part.budgetBytes : manifest.budgets.maxPartBytes;
+  const overBudget = manifest.parts.filter((part) => part.byteSize > budgetFor(part));
   checks.push(
     overBudget.length === 0
       ? check("tokens.budget", "Every part honours the budget the manifest publishes", "warning",
-          "pass", "Ceiling " + formatBytes(manifest.budgets.maxPartBytes) + ".")
+          "pass", "Each part is within the budget it records.")
       : check("tokens.budget", "Every part honours the budget the manifest publishes", "warning",
           "warn",
-          overBudget.length + " part(s) exceed " + formatBytes(manifest.budgets.maxPartBytes) + ": " +
-            sample(overBudget.map((part) => part.filename)))
+          overBudget.length + " part(s) exceed their recorded budget: " +
+            sample(
+              overBudget.map(
+                (part) => part.filename + " (" + formatBytes(budgetFor(part)) + ")"
+              )
+            ))
   );
 
   // Truthfulness

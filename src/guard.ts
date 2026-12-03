@@ -1,3 +1,4 @@
+import * as fs from "node:fs";
 import * as path from "node:path";
 import type { ImpactAffectedFile, ImpactReport, ImpactRoute, ImpactTestFile } from "./impact.js";
 import { findSecretInPath } from "./scanner/files.js";
@@ -24,7 +25,7 @@ export interface GuardReport {
   changed: string[];
   gaps: GuardGap[];
   trust: TrustEnvelope;
-  /** How the traversal matched: symbol-resolved or file-level wildcard. */
+  /** How the traversal matched: changed symbols, or file-level imports only. */
   confidence: "symbol-pruned" | "file-import";
   truncated: boolean;
   omitted: { consumers: number; tests: number; routes: number };
@@ -222,11 +223,36 @@ export function renderGuardHook(
   return JSON.stringify({ additionalContext: text });
 }
 
+/**
+ * Resolves symlinks without requiring the final path to exist.
+ *
+ * A hook can fire for a file the editor is about to create, and macOS reports the same checkout
+ * as both `/tmp/repo` and `/private/tmp/repo`. Canonicalising only an existing leaf missed both
+ * cases; canonicalising the parent still resolves the symlinked root.
+ */
+function canonicalForRelative(target: string): string {
+  try {
+    return fs.realpathSync.native(target);
+  } catch {
+    try {
+      return path.join(fs.realpathSync.native(path.dirname(target)), path.basename(target));
+    } catch {
+      return path.resolve(target);
+    }
+  }
+}
+
 function normalizePath(cwd: string, raw: string): string | null {
   const value = raw.trim();
   if (value.length === 0 || value.includes("\0")) return null;
   const absolute = path.isAbsolute(value) ? value : path.resolve(cwd, value);
-  const relative = path.relative(cwd, absolute).split(path.sep).join("/");
+  // The host resolves `file_path` and the spawned hook's cwd independently: a symlinked
+  // checkout or macOS's `/tmp` versus `/private/tmp` made `path.relative` produce `../…`,
+  // so the guard silently returned `{}` on every edit in those trees.
+  const relative = path
+    .relative(canonicalForRelative(cwd), canonicalForRelative(absolute))
+    .split(path.sep)
+    .join("/");
   if (relative === "" || relative === ".." || relative.startsWith("../") || path.isAbsolute(relative)) {
     return null;
   }

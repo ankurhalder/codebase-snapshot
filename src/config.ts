@@ -67,6 +67,24 @@ export function assertServerSafeConfig(
         "remove that setting or run the CLI directly."
     );
   }
+  if (config.cwd !== undefined) {
+    if (typeof config.cwd !== "string" || config.cwd.trim() === "") {
+      throw new Error(source + " has an invalid cwd; it must be a non-empty path string.");
+    }
+    // `resolveConfig(config, undefined, root)` prefers `config.cwd` over the caller's base
+    // directory, so a served repository could point the server at `/etc` or a home directory
+    // and turn `/api/generate` into an existence oracle. A relative subdirectory is safe
+    // because every server call site now also passes its root as `cliOptions.cwd`; an
+    // absolute path or a `..` segment is a statement about the host, not the repository.
+    const normalized = config.cwd.replace(/\\/g, "/");
+    if (path.isAbsolute(config.cwd) || normalized.split("/").includes("..")) {
+      throw new Error(
+        source +
+          " sets cwd to " + config.cwd + ". The MCP and serve transports confine every run to " +
+          "the repository they were started for; remove cwd or make it a relative subdirectory."
+      );
+    }
+  }
   if (config.secrets !== undefined && config.secrets !== null) {
     if (config.secrets.disableDefaultPatterns === true) {
       throw new Error(
@@ -321,9 +339,15 @@ export function normalizeResolvedConfig(
       `maxPartBytes must be at least ${MIN_MAX_PART_BYTES} bytes (received ${String(config.maxPartBytes)}).`
     );
   }
-  if (!Number.isSafeInteger(config.largeFileBytes) || config.largeFileBytes < 0) {
+  if (!Number.isSafeInteger(config.largeFileBytes) || config.largeFileBytes < 1) {
     throw new Error(
-      `largeFileBytes must be a non-negative integer; received ${String(config.largeFileBytes)}.`
+      `largeFileBytes must be a positive integer; received ${String(config.largeFileBytes)}.`
+    );
+  }
+  if (config.largeFileBytes > config.maxPartBytes) {
+    throw new Error(
+      `largeFileBytes (${config.largeFileBytes} B) is larger than maxPartBytes ` +
+        `(${config.maxPartBytes} B). Raise maxPartBytes, or lower largeFileBytes.`
     );
   }
   // The token ceiling is the user's unit, not an effective default. Deriving it from the byte

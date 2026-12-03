@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { isSensitivePath } from "../scanner/files.js";
+import { findSecretInPath, isSensitivePath } from "../scanner/files.js";
 import { truncateToBytes } from "../partitioner/preview.js";
 import { fenceForText } from "../partitioner/chunker.js";
 import { scanAndRedactSecrets } from "../security/redact.js";
@@ -175,7 +175,14 @@ export function filterAndRedactDiff(
       omittedUnparseable += 1;
       continue;
     }
-    if (paths.some((path) => isSensitivePath(path) || options.excluded?.(path) === true)) {
+    if (
+      paths.some(
+        (path) =>
+          isSensitivePath(path) ||
+          findSecretInPath(path, secretRules) !== null ||
+          options.excluded?.(path) === true
+      )
+    ) {
       omittedSensitive += 1;
       continue;
     }
@@ -234,8 +241,12 @@ export function generateDiffReport(
         omittedUnparseable += 1;
         continue;
       }
-      const blocked =
-        paths.some((path) => isSensitivePath(path) || options.excluded?.(path) === true);
+      const blocked = paths.some(
+        (path) =>
+          isSensitivePath(path) ||
+          findSecretInPath(path, options.secretRules) !== null ||
+          options.excluded?.(path) === true
+      );
       if (blocked) {
         omittedSensitive += 1;
         continue;

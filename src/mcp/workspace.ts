@@ -201,6 +201,13 @@ export interface WorkspaceOverrides {
   withDependents?: unknown;
   only?: unknown;
   ignore?: unknown;
+  /** Digest-affecting generation options, accepted by `snapshot_validate` for parity. */
+  includeDiffs?: unknown;
+  includeLogs?: unknown;
+  tokenTree?: unknown;
+  stripComments?: unknown;
+  removeEmptyLines?: unknown;
+  pack?: unknown;
 }
 
 /** The options `resolveConfig` was called with, as the CLI would have passed them. */
@@ -328,6 +335,29 @@ export async function openWorkspace(
   if (typeof overrides.sarif === "boolean") cliOptions.sarif = overrides.sarif;
   if (typeof overrides.staged === "boolean") cliOptions.staged = overrides.staged;
   if (typeof overrides.withDependents === "boolean") cliOptions.withDependents = overrides.withDependents;
+  // `snapshot_generate` accepts these, and every one enters `configDigest`. Omitting them
+  // from `snapshot_validate` made a snapshot generated with its own tool's options permanently
+  // unvalidatable: the manifest was compared against defaults the client could not correct.
+  for (const key of ["includeDiffs", "tokenTree", "stripComments", "removeEmptyLines"] as const) {
+    if (typeof overrides[key] === "boolean") cliOptions[key] = overrides[key];
+  }
+  if (overrides.includeLogs !== undefined) {
+    if (
+      typeof overrides.includeLogs !== "number" ||
+      !Number.isSafeInteger(overrides.includeLogs) ||
+      overrides.includeLogs < 1 ||
+      overrides.includeLogs > 500
+    ) {
+      return { ok: false, message: '"includeLogs" must be an integer from 1 to 500.' };
+    }
+    cliOptions.includeLogs = overrides.includeLogs;
+  }
+  if (overrides.pack !== undefined) {
+    if (overrides.pack !== "single" && overrides.pack !== "xml" && overrides.pack !== "json") {
+      return { ok: false, message: '"pack" must be "single", "xml" or "json".' };
+    }
+    cliOptions.pack = overrides.pack;
+  }
   for (const key of ["only", "ignore"] as const) {
     const value = overrides[key];
     if (value === undefined) continue;

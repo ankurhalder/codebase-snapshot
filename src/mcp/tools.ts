@@ -112,6 +112,12 @@ function workspaceOverrides(args: JsonObject): WorkspaceOverrides {
     withDependents: args.withDependents,
     only: args.only,
     ignore: args.ignore,
+    includeDiffs: args.includeDiffs,
+    includeLogs: args.includeLogs,
+    tokenTree: args.tokenTree,
+    stripComments: args.stripComments,
+    removeEmptyLines: args.removeEmptyLines,
+    pack: args.pack,
   };
 }
 
@@ -419,7 +425,22 @@ const impactTool: ToolSpec = {
                 targetPath: entry.path,
               }));
             });
-      if (tsEntries.length > DEFAULT_MAX_PROGRAM_FILES) {
+      const lossyBodies =
+        index.trust.indexSource === "snapshot" &&
+        tsEntries.some(
+          (entry) => entry.inclusionMode === "preview" || entry.inclusionMode === "signatures"
+        );
+      if (lossyBodies) {
+        const reason =
+          "TypeScript compiler pass skipped: the snapshot holds previewed or skeletonised bodies; " +
+          "run snapshot_impact with live: true for compiler-resolved references";
+        report = {
+          ...report,
+          precise: { references: [], coverage: "partial", reasons: [reason] },
+        };
+        report.trust.coverage = "partial";
+        report.trust.reasons = [...new Set([...report.trust.reasons, reason])];
+      } else if (tsEntries.length > DEFAULT_MAX_PROGRAM_FILES) {
         const reason =
           "TypeScript compiler pass skipped: " +
           tsEntries.length +
@@ -508,6 +529,8 @@ const contextTool: ToolSpec = {
       usedTokens: { type: "integer" },
       files: { type: "array", items: { type: "object" } },
       omitted: { type: "array", items: { type: "object" } },
+      skipped: { type: "array", items: { type: "object" } },
+      notes: { type: "array", items: { type: "string" } },
       trust: { type: "object" },
     },
   },
@@ -846,11 +869,21 @@ const locateTool: ToolSpec = {
       for (const entry of index.manifest.files) add(entry, "filter");
     }
     const shouldText = by === "text" || (by === "auto" && matches.length === 0 && rawQuery.length >= 3);
+    let textCapReason: string | null = null;
     if (shouldText) {
       let scanned = 0;
       for (const entry of index.manifest.files) {
         if (!allowed(entry)) continue;
-        if (scanned >= MAX_SEARCH_BYTES) break;
+        if (scanned >= MAX_SEARCH_BYTES) {
+          // The loop stopped with at least this entry still unscanned, so the answer really is
+          // incomplete. Leaving `coverage: "complete"` here told an agent the needle was absent
+          // from the repository when only its first four megabytes had been read.
+          textCapReason =
+            "text search stopped after 4 MiB of indexed bodies; later files were not scanned";
+          index.trust.coverage = "partial";
+          index.trust.reasons = [...new Set([...index.trust.reasons, textCapReason])];
+          break;
+        }
         const body = bodyFor(workspace, index, entry);
         if (body === null) continue;
         scanned += Buffer.byteLength(body, "utf8");
@@ -887,7 +920,19 @@ const locateTool: ToolSpec = {
     let referenceReasons: string[] = [];
     if (args.includeReferences === true && rawQuery.length > 0) {
       const tsEntries = index.manifest.files.filter((entry) => /\.(?:[cm]?[jt]sx?)$/i.test(entry.relativePath));
-      if (tsEntries.length > DEFAULT_MAX_PROGRAM_FILES) {
+      const lossyBodies =
+        index.trust.indexSource === "snapshot" &&
+        tsEntries.some(
+          (entry) => entry.inclusionMode === "preview" || entry.inclusionMode === "signatures"
+        );
+      const lossyReason =
+        "TypeScript compiler pass skipped: the snapshot holds previewed or skeletonised bodies; " +
+        "run snapshot_locate with live: true for compiler-resolved references";
+      if (lossyBodies) {
+        referenceReasons = [lossyReason];
+        index.trust.coverage = "partial";
+        index.trust.reasons = [...new Set([...index.trust.reasons, lossyReason])];
+      } else if (tsEntries.length > DEFAULT_MAX_PROGRAM_FILES) {
         const reason =
           "TypeScript compiler pass skipped: " +
           tsEntries.length +
@@ -945,6 +990,7 @@ const locateTool: ToolSpec = {
           : "  - " + match.path + ":" + match.line + "  " + (match.text ?? "")
       ),
       ...(references.length === 0 ? [] : ["", "References:", ...references.slice(0, 25).map((reference) => "  - " + reference.path + ":" + reference.line + " (" + reference.name + ")")]),
+      ...(textCapReason === null ? [] : ["Note: " + textCapReason]),
       ...referenceReasons.slice(0, 3).map((reason) => "Note: " + reason),
     ];
     return {
@@ -1053,7 +1099,9 @@ const readTool: ToolSpec = {
         : []),
     ];
     const text = [...header, "", cappedText.text];
-    if (window.truncated || cappedText.clipped) {
+    // A byte-clipped line has no line to page to: `fromLine = window.fromLine + bodyLines`
+    // jumps over the bytes the cap removed. Only a whole-line window can be continued.
+    if (!cappedText.clipped && window.truncated) {
       text.push("", "Truncated. Call snapshot_read with fromLine=" + (window.fromLine + bodyLines) + " for the rest.");
     }
     const response = capResponseText(text.join("\n"));
@@ -1100,6 +1148,19 @@ const validateTool: ToolSpec = {
       mode: { type: "string", enum: ["status", "drift", "audit"], default: "drift" },
       deep: { type: "boolean", description: "With audit, replay every full body." },
       maxScanBytes: { type: "integer", minimum: 1, description: "Cap the audit text scan." },
+      // `snapshot_generate` accepts every option below, and each one enters `configDigest`.
+      // A validator that did not accept them reported permanent drift for a snapshot the same
+      // server had just written.
+      maxPartBytes: { type: ["string", "number"], description: 'Byte budget per part, for example 307200 or "300k".' },
+      maxPartTokens: { type: ["string", "number"], description: 'Token budget per part, for example 32000 or "32k".' },
+      skeleton: { type: "boolean", description: "Signature-compress JS/TS bodies." },
+      sarif: { type: "boolean", description: "Also write reports/audit.sarif." },
+      stripComments: { type: "boolean", description: "Remove comments from JS/TS bodies." },
+      removeEmptyLines: { type: "boolean", description: "Drop blank lines from bodies." },
+      pack: { type: "string", enum: ["single", "xml", "json"], description: "Write one full-repository file." },
+      includeDiffs: { type: "boolean", description: "Also write reports/diff.md." },
+      includeLogs: { type: "integer", minimum: 1, maximum: 500, description: "Also write reports/log.md." },
+      tokenTree: { type: "boolean", description: "Also write reports/tokens.md." },
       root: ROOT_PROPERTY,
       outDir: OUT_DIR_PROPERTY,
       ...SCOPE_PROPERTIES,

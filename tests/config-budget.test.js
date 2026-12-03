@@ -43,7 +43,7 @@ test("a spread config's new maxPartBytes reaches budgets.default", () => {
   const resolved = resolveConfig({ cwd: process.cwd(), maxPartBytes: 300 * 1024 });
   assert.equal(resolved.budgets.default, 300 * 1024);
 
-  const spread = { ...resolved, maxPartBytes: 64 * 1024 };
+  const spread = { ...resolved, maxPartBytes: 64 * 1024, largeFileBytes: 64 * 1024 };
   const normalized = normalizeResolvedConfig(spread);
 
   assert.equal(normalized.maxPartBytes, 64 * 1024);
@@ -56,7 +56,11 @@ test("a spread config's budget caps the per-layer budgets as well", () => {
     maxPartBytes: 300 * 1024,
     budgets: { default: "300k", byLayer: { docs: "200k", api: "400k" } },
   });
-  const normalized = normalizeResolvedConfig({ ...resolved, maxPartBytes: 64 * 1024 });
+  const normalized = normalizeResolvedConfig({
+    ...resolved,
+    maxPartBytes: 64 * 1024,
+    largeFileBytes: 64 * 1024,
+  });
 
   assert.equal(normalized.budgets.default, 64 * 1024);
   assert.equal(normalized.budgets.byLayer.docs, 64 * 1024, "capped, not left above the budget");
@@ -73,6 +77,16 @@ test("a smaller budget on a spread config is what the partitioner enforces", (t)
       "\n];\n",
     "utf8"
   );
+  // A second file that is *not* previewed, so the budget still has to split the run rather than
+  // fitting one head/tail excerpt. Without it, lowering `largeFileBytes` (required by the
+  // spread-config invariant) reduced the payload below one part.
+  fs.writeFileSync(
+    path.join(dir, "medium.ts"),
+    "export const medium = [\n" +
+      Array.from({ length: 2200 }, (_, index) => `  "medium line ${index} padding",`).join("\n") +
+      "\n];\n",
+    "utf8"
+  );
 
   const resolved = resolveConfig({
     cwd: dir,
@@ -80,7 +94,11 @@ test("a smaller budget on a spread config is what the partitioner enforces", (t)
     tmpDir: "snapshot.tmp",
     maxPartBytes: 300 * 1024,
   });
-  const manifest = generateSnapshot({ ...resolved, maxPartBytes: 64 * 1024 });
+  const manifest = generateSnapshot({
+    ...resolved,
+    maxPartBytes: 64 * 1024,
+    largeFileBytes: 64 * 1024,
+  });
 
   assert.ok(
     manifest.counts.partsCount >= 2,

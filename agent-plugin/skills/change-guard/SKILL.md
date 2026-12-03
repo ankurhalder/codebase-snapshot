@@ -31,17 +31,22 @@ npx codebase-snapshot@0.22.0 guard --diff origin/main --format json
 
 ## Read the output
 
-- `untouchedConsumers`: files that import a changed symbol and are not in the diff. Open the
-  highest-confidence ones before declaring the change complete.
-- `candidateTests`: tests that import the changed or affected files. Run the ones that exercise
-  the behavior; do not run the whole suite just because the list is non-empty.
-- `confidence`: `symbol-resolved` is the strongest; an import-level edge is a candidate.
-- `coverage`: `partial` means the traversal hit a depth or file limit. Say so rather than
+- `changed`: the paths the guard treated as the change set. An empty set means the host sent no
+  path the repository could resolve; the hook then prints `{}` and there is nothing to do.
+- `gaps`: everything the change reaches outside the diff. Each entry has `kind`
+  (`consumer`, `test` or `route`), `path`, and optional `distance`, `via`, `confidence`,
+  `covers` and `methods`. Open the nearest consumers before declaring the change complete, and
+  run the tests whose `covers` names an affected file.
+- `confidence`: `symbol-pruned` means the traversal matched the changed symbols;
+  `file-import` means it could only follow file-level imports. Treat the second as a candidate
+  list, not proof.
+- `trust.coverage`: `partial` means the traversal hit a depth or file limit. Say so rather than
   implying completeness.
-- `truncated`: true when the list was capped. The omitted counts are recorded.
+- `truncated` and `omitted`: true when the list was capped, with separate
+  `consumers`, `tests` and `routes` counts for what was left out.
 
 ## Stop
 
-- If coverage is complete and no gaps are listed, stop. Do not re-run the guard.
+- If `trust.coverage` is `complete` and `gaps` is empty, stop. Do not re-run the guard.
 - Do not paste the JSON into the answer; summarize the gaps and what you did about them.
 - A clean report is not proof. It means no gap was found within the stated bounds.

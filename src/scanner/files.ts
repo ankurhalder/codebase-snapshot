@@ -926,12 +926,13 @@ function matchesGitignoreRule(
   isDirectory: boolean
 ): boolean {
   if (!rule.dirOnly) return matchGitignorePattern(scoped, rule.pattern);
-  const segments = scoped.split("/");
-  const limit = isDirectory ? segments.length : segments.length - 1;
-  for (let depth = 1; depth <= limit; depth += 1) {
-    if (matchGitignorePattern(segments.slice(0, depth).join("/"), rule.pattern)) return true;
-  }
-  return false;
+  // A directory rule governs the directory itself, never a file below it. Git ignores a
+  // directory's contents by refusing to descend; `walkDirectory` prunes the same way, so
+  // testing ancestor prefixes for a *file* only created a second, wrong path to the same
+  // verdict: `!src/` un-ignored every `*.secret` inside `src/`, which git keeps ignored.
+  // The match above the `isDirectory` check also keeps a regular file named `build` from
+  // matching `build/`.
+  return isDirectory && matchGitignorePattern(scoped, rule.pattern);
 }
 
 /**
