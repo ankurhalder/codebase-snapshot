@@ -35,16 +35,17 @@ const parts = pkg.version.split(".");
 // exist. The two numbers are deliberately separate: `version` moves every release, `published`
 // only when a release is uploaded. `PUBLISHED` is the record, and a test compares the docs with it.
 //
-// The 0.20 line is being patched in place at the maintainer's request (0.20.1, 0.20.2, ...), so a
-// published patch on that line is allowed. Any other line still publishes only at x.y.0, and a pin
-// to a version that was never uploaded would still 404.
+// The 0.20 line was patched in place at the maintainer's request (0.20.1, 0.20.2, ...), and
+// 0.22.1 is a one-off patch release approved by the maintainer after the audit fixes. Those two
+// lines may publish a patch; every other line still publishes only at x.y.0, and a pin to a version
+// that was never uploaded would still 404.
 const publishedPath = path.join(ROOT, "PUBLISHED");
 if (!fs.existsSync(publishedPath)) {
   throw new Error("PUBLISHED is missing: it records the last npm version the docs may pin.");
 }
 const published = fs.readFileSync(publishedPath, "utf8").trim();
 const milestone = /^\d+\.\d+\.0$/.test(published);
-const patchedLine = /^0\.20\.\d+$/.test(published);
+const patchedLine = /^0\.(?:20|22)\.\d+$/.test(published);
 if (!milestone && !patchedLine) {
   throw new Error(
     "PUBLISHED must hold an x.y.0 milestone, or a published patch in the 0.20 line (received " +

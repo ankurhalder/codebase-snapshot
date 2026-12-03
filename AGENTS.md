@@ -117,8 +117,9 @@ keeps a complete, buildable history. `publish-train.yml` exists for republishing
 it is not used for routine patches.
 
 The `0.20` line was the deliberate exception while it was current: it was patched in place at the
-maintainer's request and may still be published and pinned. `0.21.0` closes that patch line; do not
-extend the exception to another line without an explicit maintainer decision.
+maintainer's request and may still be published and pinned. `0.21.0` closed that patch line.
+`0.22.1` is a one-off patch release approved by the maintainer after the audit fixes; it does not
+make `0.22` a general patch line, and another line still needs an explicit maintainer decision.
 
 `PUBLISHED` records the last published version the registry carries, and `sync-docs` pins every
 `npx codebase-snapshot@x.y.z` example to **that**, not to the version being built — a pin to an

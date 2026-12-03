@@ -238,7 +238,7 @@ Everything an agent needs is available as data, and the tool can install its own
 ```bash
 npx codebase-snapshot describe --format json   # contract: workflow, options, exit codes
 npx codebase-snapshot skill --install          # into .agents, .claude and .cursor
-npx -y codebase-snapshot@0.22.0 mcp             # or serve it over MCP
+npx -y codebase-snapshot@0.22.1 mcp             # or serve it over MCP
 ```
 
 An agent told only "use `npx codebase-snapshot`" can read the contract, follow its ordered

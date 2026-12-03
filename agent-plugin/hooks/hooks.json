@@ -6,7 +6,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "npx -y codebase-snapshot@0.22.0 guard --hook claude",
+            "command": "npx -y codebase-snapshot@0.22.1 guard --hook claude",
             "timeout": 10
           }
         ]

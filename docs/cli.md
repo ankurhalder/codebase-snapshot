@@ -504,8 +504,8 @@ agent](agent.md).
 Ask the npm registry whether a newer release exists, and print the version it compared against:
 
 ```bash
-npx codebase-snapshot@0.22.0 update          # is this build current? print the answer
-npx codebase-snapshot@0.22.0 update --format json
+npx codebase-snapshot@0.22.1 update          # is this build current? print the answer
+npx codebase-snapshot@0.22.1 update --format json
 ```
 
 ```text

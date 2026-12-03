@@ -24,9 +24,9 @@ answer, when the hook is not installed, or when the user asks what a change brea
 ## Commands
 
 ~~~bash
-npx codebase-snapshot@0.22.0 guard --changed
-npx codebase-snapshot@0.22.0 guard --paths src/auth.ts --format json
-npx codebase-snapshot@0.22.0 guard --diff origin/main --format json
+npx codebase-snapshot@0.22.1 guard --changed
+npx codebase-snapshot@0.22.1 guard --paths src/auth.ts --format json
+npx codebase-snapshot@0.22.1 guard --diff origin/main --format json
 ~~~
 
 ## Read the output
