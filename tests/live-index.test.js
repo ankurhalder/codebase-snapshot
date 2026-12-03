@@ -180,3 +180,17 @@ test("a UTF-16 live file is decoded, not emitted as NUL-interleaved bytes", asyn
   assert.match(read.text, /h\u00e9llo/);
   assert.equal(read.text.includes("\u0000"), false);
 });
+
+test("live reads work on a clean tree when the snapshot skipped parts", async (t) => {
+  const repo = fixture(t);
+  assert.equal(run(repo, ["generate", "--skip-artifacts", "parts"]).status, 0);
+  const tool = buildTools().find((candidate) => candidate.name === "snapshot_read");
+  assert.ok(tool);
+  const read = await tool.handler(
+    { path: "src/a.ts", root: repo },
+    { cwd: repo, roots: [repo], log: () => {} }
+  );
+  assert.notEqual(read.isError, true, read.text);
+  assert.match(read.text, /return 1/);
+  assert.notEqual(read.structured.trust.indexSource, "snapshot");
+});

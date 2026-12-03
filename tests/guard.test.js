@@ -110,3 +110,37 @@ test("guard caps the hook text", (t) => {
   const text = JSON.parse(hook.stdout).hookSpecificOutput.additionalContext;
   assert.ok(text.length <= 200, "hook text is " + text.length + " characters");
 });
+
+test("guard reports the confidence it actually used and forwards depth", (t) => {
+  const repo = fixture(t);
+  const direct = run(["guard", "--cwd", repo, "--paths", "src/lib/a.ts", "--depth", "1", "--format", "json"], repo);
+  assert.equal(direct.status, 0, direct.stderr);
+  const report = JSON.parse(direct.stdout);
+  assert.equal(report.confidence, "file-import");
+  assert.deepEqual(report.gaps.filter((gap) => gap.kind === "consumer").map((gap) => gap.path), ["src/use.ts"]);
+
+  const hook = run(
+    ["guard", "--cwd", repo, "--hook", "claude"],
+    repo,
+    JSON.stringify({ hook_event_name: "PostToolUse", tool_name: "Edit", tool_input: { file_path: "src/lib/a.ts" } })
+  );
+  assert.equal(hook.status, 0, hook.stderr);
+  assert.match(JSON.parse(hook.stdout).hookSpecificOutput.additionalContext, /confidence: file-import/);
+});
+
+test("guard refuses two change bases instead of silently preferring one", (t) => {
+  const repo = fixture(t);
+  const result = run(["guard", "--cwd", repo, "--diff", "HEAD", "--paths", "src/lib/a.ts"], repo);
+  assert.equal(result.status, 2, result.stderr);
+  assert.match(result.stderr, /either --diff <ref> or --paths/);
+});
+
+test("guard masks a credential-shaped path in its output", (t) => {
+  const repo = fixture(t);
+  const secret = "src/AKIAIOSFODNN7EXAMPLE.ts";
+  write(repo, secret, "export const value = 1;\n");
+  const result = run(["guard", "--cwd", repo, "--paths", secret, "--format", "json"], repo);
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(result.stdout.includes("AKIAIOSFODNN7EXAMPLE"), false);
+  assert.match(result.stdout, /REDACTED/);
+});

@@ -288,7 +288,7 @@ export function generateDiffReport(
   if (sections.length === 0) return null;
   const paths = new Set<string>();
   for (const section of sections) for (const path of diffSectionPaths(section)) paths.add(path);
-  const joined = [
+  const header = [
     "# Uncommitted changes",
     "",
     "Generated from the repository at the moment the snapshot was written. Untracked files are not",
@@ -306,12 +306,12 @@ export function generateDiffReport(
           "",
         ]
       : []),
-    ...sections,
-    ...(truncated ? ["", "> Truncated at " + maxBytes + " bytes. Run git diff for the rest."] : []),
-    "",
   ].join("\n");
-  // Redaction runs over the assembled report, not only over the files the snapshot carries:
-  // staged credentials, a token in a commit-adjacent line and custom rules all reach this file.
-  const text = scanAndRedactSecrets(joined, options.secretRules ?? [], "reports/diff.md").redacted;
+  // Each section was already redacted with the diffed file's own type. Scanning the assembled
+  // report again as a data file turned source expressions such as token: someVar into secrets;
+  // the prose header is the only part that still needs a pass.
+  const safeHeader = scanAndRedactSecrets(header, options.secretRules ?? [], "reports/diff.md").redacted;
+  const footer = truncated ? ["", "> Truncated at " + maxBytes + " bytes. Run git diff for the rest."] : [];
+  const text = [safeHeader, ...sections, ...footer, ""].join("\n");
   return { text, bytes: Buffer.byteLength(text, "utf8"), truncated, paths: [...paths].sort() };
 }

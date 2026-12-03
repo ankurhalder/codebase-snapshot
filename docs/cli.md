@@ -381,8 +381,8 @@ returns to *"How should I set this up?"*. Answering **No** at the review steps b
 abandoning the run — Ctrl+C is how you abandon.
 
 Nothing else in the repository is touched: no `AGENTS.md`, no `.claude/`, no `.cursor/`. In a
-repository with a `package.json` and no config, `git status` shows the config as the only new
-file.
+repository with a `package.json` and no config, `git status` shows the config and the
+`BRIEF.md` scaffold as the new files.
 
 Interactive by default; with `--yes` it accepts every default and never prompts, which is
 what agents and release checks should use.
@@ -701,12 +701,12 @@ same run. With `--mode`, the remaining positionals are that command's arguments,
 `--mode explain src/server.ts` and `--mode diff old-snapshot snapshot` work the same way the
 positional form does.
 
-It accepts the fifteen commands plus the `check` alias — the sixteen names the error lists — and it is
+It accepts the sixteen commands plus the `check` alias — the seventeen names the error lists — and it is
 deliberately strict: asking for two different commands is an error rather than a silent winner.
 
 ```
 ❌ --mode validate contradicts the command "generate". Pass one or the other.
-❌ Unknown --mode "bogus". Expected one of: generate, validate, check, report, impact, brief, init, setup, explain, diff, describe, skill, mcp, health, update, serve.
+❌ Unknown --mode "bogus". Expected one of: generate, validate, check, report, impact, guard, brief, init, setup, explain, diff, describe, skill, mcp, health, update, serve.
 ```
 
 `describe` does list `--mode` in its option table (`appliesTo` names every command that accepts it),

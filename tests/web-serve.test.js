@@ -304,3 +304,35 @@ test("the page honours a JSON config instead of generating on defaults", async (
     "and the exclusion is recorded"
   );
 });
+
+test("serve's health endpoint uses the repository's custom secret rules", async (t) => {
+  const root = fixture(t);
+  const repo = path.join(root, "repo");
+  fs.writeFileSync(
+    path.join(repo, "snapshot.config.json"),
+    JSON.stringify({ secrets: { customPatterns: [{ rule: "corp", pattern: "CORP-[A-Z0-9]{8}" }] } })
+  );
+  const server = await serve(t, root);
+  const generated = await fetch(server.url + "api/generate", {
+    method: "POST",
+    headers: auth(server, { "content-type": "application/json" }),
+    body: JSON.stringify({ source: repo }),
+  });
+  assert.equal(generated.status, 200, await generated.clone().text());
+  const partsDir = path.join(repo, "snapshot", "parts");
+  const part = fs.readdirSync(partsDir).find((name) => name.endsWith(".md"));
+  assert.ok(part);
+  fs.appendFileSync(path.join(partsDir, part), "\nCORP-ABCD1234\n");
+  const health = await fetch(
+    server.url + "api/health?path=" + encodeURIComponent(path.join(repo, "snapshot")),
+    { headers: auth(server) }
+  );
+  const healthText = await health.text();
+  assert.equal(health.status, 200, healthText);
+  const report = JSON.parse(healthText);
+  const failed = (report.checks ?? []).filter((check) => check.status === "fail").map((check) => check.id);
+  assert.ok(
+    failed.includes("secrets.artifacts") || report.score < 100,
+    "custom rule leak is visible: " + JSON.stringify(report)
+  );
+});

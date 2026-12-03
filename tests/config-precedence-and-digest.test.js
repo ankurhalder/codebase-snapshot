@@ -226,3 +226,21 @@ test("a byte-order mark in a JSON config is not a parse error", async (t) => {
   assert.deepEqual(loaded.errors, []);
   assert.equal(loaded.config.outDir, "ctx");
 });
+
+test("a default run does not fabricate a token ceiling", (t) => {
+  const root = makeRepo(t, {
+    "package.json": '{"name":"fixture","version":"1.0.0"}\n',
+    "src/app.ts": "export const app = 1;\n",
+  });
+  const config = resolveConfig(null, { outDir: "snapshot" }, root);
+  assert.equal(config.maxPartTokens, undefined);
+  const manifest = generateSnapshot(config);
+  assert.equal(manifest.config.maxPartTokens, undefined);
+  assert.equal(
+    manifest.warnings.some((warning) => warning.includes("estimated token ceiling")),
+    false
+  );
+  const derived = Math.floor(config.maxPartBytes / 4);
+  const legacy = normalizeResolvedConfig({ ...config, maxPartTokens: derived });
+  assert.equal(configDigest(legacy), configDigest(config));
+});

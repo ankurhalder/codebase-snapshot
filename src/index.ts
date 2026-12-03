@@ -3906,7 +3906,8 @@ export function generateSnapshot(
       artifacts.diff ||
       artifacts.log ||
       artifacts.tokenTree ||
-      config.sarif === true
+      config.sarif === true ||
+      selectionText !== null
     ) {
       fs.mkdirSync(reportsDir, { recursive: true });
     }

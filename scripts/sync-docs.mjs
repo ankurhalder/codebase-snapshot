@@ -175,7 +175,86 @@ function syncManifests() {
   }
 }
 
+/**
+ * The agent plugin carries the same version in four manifests and pins the CLI in its hooks and
+ * documentation. None of those files is a documentation target, so a release that only ran the
+ * docs pass left every marketplace entry pointing at the previous release. Keep the package
+ * manifests on the current version and the runnable pins on the published one.
+ */
+function syncPluginSurfaces() {
+  const version = VALUES.version;
+  const manifests = [
+    "agent-plugin/plugin.json",
+    "agent-plugin/.claude-plugin/plugin.json",
+    "agent-plugin/.codex-plugin/plugin.json",
+    "agent-plugin/.qoder-plugin/plugin.json",
+  ];
+  for (const relative of manifests) {
+    const absolute = path.join(ROOT, relative);
+    if (!fs.existsSync(absolute)) continue;
+    const before = fs.readFileSync(absolute, "utf8");
+    const json = JSON.parse(before);
+    let changed = false;
+    if (json.version !== version) {
+      json.version = version;
+      changed = true;
+    }
+    if (changed) {
+      stale.push(relative);
+      if (!check) fs.writeFileSync(absolute, JSON.stringify(json, null, 2) + "\n", "utf8");
+    }
+  }
+
+  const catalogs = [
+    ".claude-plugin/marketplace.json",
+    ".qoder-plugin/marketplace.json",
+    ".github/plugin/marketplace.json",
+    ".agents/plugins/marketplace.json",
+  ];
+  for (const relative of catalogs) {
+    const absolute = path.join(ROOT, relative);
+    if (!fs.existsSync(absolute)) continue;
+    const before = fs.readFileSync(absolute, "utf8");
+    const json = JSON.parse(before);
+    let changed = false;
+    if (json.metadata && json.metadata.version !== version) {
+      json.metadata.version = version;
+      changed = true;
+    }
+    if (Array.isArray(json.plugins)) {
+      for (const plugin of json.plugins) {
+        if (plugin.version !== undefined && plugin.version !== version) {
+          plugin.version = version;
+          changed = true;
+        }
+      }
+    }
+    if (changed) {
+      stale.push(relative);
+      if (!check) fs.writeFileSync(absolute, JSON.stringify(json, null, 2) + "\n", "utf8");
+    }
+  }
+
+  const pinned = [
+    "agent-plugin/hooks/hooks.json",
+    "agent-plugin/com.github.copilot/hooks.json",
+    "agent-plugin/skills/change-guard/SKILL.md",
+    "agent-plugin/README.md",
+  ];
+  for (const relative of pinned) {
+    const absolute = path.join(ROOT, relative);
+    if (!fs.existsSync(absolute)) continue;
+    const before = fs.readFileSync(absolute, "utf8");
+    const after = before.replace(/(codebase-snapshot@)\d+\.\d+\.\d+/g, "$1" + published);
+    if (after !== before) {
+      stale.push(relative);
+      if (!check) fs.writeFileSync(absolute, after, "utf8");
+    }
+  }
+}
+
 syncManifests();
+syncPluginSurfaces();
 
 if (check) {
   if (stale.length > 0) {

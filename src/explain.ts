@@ -20,6 +20,7 @@ import {
   isBinaryFile,
 } from "./scanner/binary.js";
 import { detectLanguage } from "./scanner/language.js";
+import { readConfinedText } from "./security/confine.js";
 import { scanAndRedactSecrets } from "./security/redact.js";
 import { escapeControls } from "./terminal.js";
 import type {
@@ -149,10 +150,14 @@ function findRecordedAncestor(
 
 /** Reads the last written manifest, tolerating its absence. */
 function readManifest(config: ResolvedSnapshotConfig): Manifest | null {
-  // `path.resolve` so an absolute outDir is not appended to cwd.
-  const manifestPath = path.resolve(config.cwd, config.outDir, "manifest.json");
+  // `path.resolve` so an absolute outDir is not appended to cwd. The manifest is a snapshot
+  // artifact like any other: read it through the confinement helper, so a symlink in the
+  // repository cannot turn the auto-approved snapshot_explain tool into an unbounded read.
+  const snapshotDir = path.resolve(config.cwd, config.outDir);
+  const read = readConfinedText(snapshotDir, "manifest.json", 64 * 1024 * 1024);
+  if (!read.ok) return null;
   try {
-    return JSON.parse(fs.readFileSync(manifestPath, "utf8")) as Manifest;
+    return JSON.parse(read.text) as Manifest;
   } catch {
     return null;
   }

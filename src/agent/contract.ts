@@ -488,7 +488,7 @@ export function buildAgentContract(): AgentContract {
         default: null,
         appliesTo: optionAppliesTo("diff"),
         summary:
-          "impact and brief: compare the working tree against this git ref. The set includes committed, " +
+          "impact, guard and brief: compare the working tree against this git ref. The set includes committed, " +
           "staged, unstaged and untracked changes relative to the ref.",
       },
       {
@@ -497,7 +497,7 @@ export function buildAgentContract(): AgentContract {
         default: null,
         appliesTo: optionAppliesTo("paths"),
         summary:
-          "impact and brief: comma-separated repository-relative paths to treat as the change. Mutually " +
+          "impact, guard and brief: comma-separated repository-relative paths to treat as the change. Mutually " +
           "exclusive with --diff.",
       },
       {
@@ -505,28 +505,28 @@ export function buildAgentContract(): AgentContract {
         type: "number",
         default: 3,
         appliesTo: optionAppliesTo("depth"),
-        summary: "impact and brief: reverse-import hops to follow, 1-8 (default 3).",
+        summary: "impact, guard and brief: reverse-import hops to follow, 1-8 (default 3).",
       },
       {
         flag: "--max-results",
         type: "number",
         default: 200,
         appliesTo: optionAppliesTo("max-results"),
-        summary: "impact and brief: maximum affected files, 1-1000 (default 200).",
+        summary: "impact, guard and brief: maximum affected files, 1-1000 (default 200).",
       },
       {
         flag: "--no-cache",
         type: "boolean",
         default: false,
         appliesTo: optionAppliesTo("no-cache"),
-        summary: "impact/brief only: bypass the OS live-index summary cache.",
+        summary: "impact, guard and brief: bypass the OS live-index summary cache.",
       },
       {
         flag: "--no-live",
         type: "boolean",
         default: false,
         appliesTo: optionAppliesTo("no-live"),
-        summary: "impact/brief only: require the generated snapshot instead of using the live index.",
+        summary: "impact, guard and brief: require the generated snapshot instead of using the live index.",
       },
       {
         flag: "--tests-paths",
@@ -1041,7 +1041,7 @@ export function buildAgentContract(): AgentContract {
         appliesTo: optionAppliesTo("mode"),
         summary:
           "Select the command when no command word is given. Values: generate, validate, check, " +
-          "report, init, setup, explain, diff, describe, skill, mcp, health, impact, brief, update, serve. " +
+          "report, impact, guard, brief, init, setup, explain, diff, describe, skill, mcp, health, update, serve. " +
           "A command word and --mode must name the same command; a contradiction is a usage error (exit 2).",
       },
       {

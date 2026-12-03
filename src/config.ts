@@ -326,12 +326,13 @@ export function normalizeResolvedConfig(
       `largeFileBytes must be a non-negative integer; received ${String(config.largeFileBytes)}.`
     );
   }
-  // Older resolved objects and spread copies may omit this field; derive the same default the
-  // config resolver uses instead of failing a run that never set it.
-  const maxPartTokens = config.maxPartTokens ?? Math.floor(config.maxPartBytes / 4);
+  // The token ceiling is the user's unit, not an effective default. Deriving it from the byte
+  // budget made a run that never named one record it, warn against it, and contradict the
+  // manifest type and describe. Keep it undefined; the partitioner enforces bytes.
+  const maxPartTokens = config.maxPartTokens;
   if (
-    !Number.isSafeInteger(maxPartTokens) ||
-    maxPartTokens < MIN_MAX_PART_TOKENS
+    maxPartTokens !== undefined &&
+    (!Number.isSafeInteger(maxPartTokens) || maxPartTokens < MIN_MAX_PART_TOKENS)
   ) {
     throw new Error(
       `maxPartTokens must be at least ${MIN_MAX_PART_TOKENS} tokens; received ${String(maxPartTokens)}.`
@@ -339,7 +340,7 @@ export function normalizeResolvedConfig(
   }
   return markResolvedConfig({
     ...config,
-    maxPartTokens,
+    ...(maxPartTokens === undefined ? {} : { maxPartTokens }),
     discovery,
     // A spread copy built before the field existed carries no value; the default applies, and it
     // is re-validated because the number reaches a rendered artifact.
@@ -1875,10 +1876,10 @@ export function resolveConfig(
     outDir,
     tmpDir,
     maxPartBytes: resolvedMaxPartBytes,
-    // Record the effective value even when the user did not set it. normalizeResolvedConfig
-    // derives it for the manifest; leaving validate's fresh resolution unset made a clean
-    // snapshot report a configuration mismatch.
-    maxPartTokens: maxPartTokens ?? Math.floor(resolvedMaxPartBytes / 4),
+    // Record only the token ceiling the user named. The byte budget is the enforced limit; a
+    // derived token number is an estimate, and writing it into the manifest made a default run
+    // look like it had chosen one.
+    ...(maxPartTokens === undefined ? {} : { maxPartTokens }),
     largeFileBytes: largeFileBytesFor(resolvedMaxPartBytes, cliOptions, userConfig),
     previewHeadLines: strictPositiveInteger(userConfig?.previewHeadLines, 80, "`previewHeadLines`"),
     previewTailLines: strictPositiveInteger(userConfig?.previewTailLines, 40, "`previewTailLines`"),
@@ -2035,7 +2036,11 @@ export function configDigest(config: ResolvedSnapshotConfig): string {
     // The user's own unit. `maxPartBytes` above already reflects the converted ceiling, but
     // recording the token number means changing 32k to 64k moves the digest even in the
     // corner where both round to the same byte budget.
-    maxPartTokens: config.maxPartTokens ?? null,
+    maxPartTokens:
+      config.maxPartTokens === undefined ||
+      config.maxPartTokens === Math.floor(config.maxPartBytes / 4)
+        ? null
+        : config.maxPartTokens,
     // A changed-files scope decides which files are in the snapshot at all, so a snapshot
     // taken over a different scope is a different snapshot.
     changedSince: config.changedSince ?? null,

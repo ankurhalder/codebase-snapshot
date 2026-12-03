@@ -132,7 +132,8 @@ turn that into a decision about what to commit. A file that already existed is n
 added.
 
 `codebase-snapshot init` does none of this: it writes the config, the npm scripts, the
-devDependency and the `.gitignore` entries for the snapshot directory, and nothing else.
+devDependency, the `.gitignore` entries for the snapshot directory, and a `BRIEF.md` scaffold
+when the repository does not already have one.
 
 ## When the client speaks MCP
 

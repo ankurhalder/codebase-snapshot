@@ -61,10 +61,12 @@ With no options it checks the working tree against `HEAD`. The output is small o
 Change Guard: 2 gap(s) in this change
   consumer  src/api.ts (1 hop, relative-import, via src/auth.ts)
   test      tests/auth.test.ts (test: src/auth.ts)
-  coverage: complete · confidence: symbol-pruned
+  coverage: complete · confidence: file-import
 ~~~
 
 Every gap is a path outside the change. A file the change already touched is never reported again.
+`confidence` is `symbol-pruned` only when a diff seeded symbol-level matches; a hook payload or
+`--paths` run is file-level (`file-import`).
 
 ## Hook mode
 

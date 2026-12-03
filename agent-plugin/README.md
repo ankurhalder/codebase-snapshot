@@ -47,7 +47,7 @@ Copy-Item ".\agent-plugin\skills\change-guard\SKILL.md" "$HOME\.agents\skills\ch
 `~/.qwen/skills`.
 
 Claude Code and Qoder wire the `PostToolUse` hook; Copilot uses
-`com.github.copilot/hooks/hooks.json`; Codex, Devin, Grok and Kiro load the skill and call the
+`com.github.copilot/hooks.json`; Codex, Devin, Grok and Kiro load the skill and call the
 guard when the policy says to. Confirm the pinned CLI resolves before installing:
 
 ~~~bash

@@ -211,3 +211,12 @@ test("the MCP tool requires exactly one change source and returns the same repor
 function hasGit() {
   return spawnSync("git", ["--version"], { encoding: "utf8" }).status === 0;
 }
+
+test("a truncated live-index traversal reports partial coverage", (t) => {
+  const { repo, out } = fixture(t);
+  generate(repo, out);
+  const report = impact(repo, out, ["--paths", "src/lib/a.ts", "--depth", "1", "--format", "json"]);
+  assert.equal(report.trust.coverage, "partial");
+  assert.ok(report.trust.omittedCount > 0, "omittedCount is " + report.trust.omittedCount);
+  assert.ok(report.warnings.some((warning) => /coverage is partial/.test(warning)));
+});

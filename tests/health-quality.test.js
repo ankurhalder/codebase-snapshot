@@ -207,3 +207,22 @@ test("a PEM block is a redaction, not a fidelity failure", (t) => {
   assert.equal(result.code, 0, result.out);
   assert.equal(find(report, "fidelity.bodies").status, "pass", find(report, "fidelity.bodies").detail);
 });
+
+test("summary.truth accepts skeleton, Ruby, C and SFC summaries whose names are synthesised", (t) => {
+  const dir = repoWithSnapshot(
+    t,
+    {
+      "src/b.ts": "export function outer() {\n  const inner = 1;\n  return inner;\n}\n",
+      "src/app.rb": 'require_relative "helper"\nclass App\nend\n',
+      "src/helper.rb": "class Helper\nend\n",
+      "src/native.c": '#include "native.h"\nint main(void) { return 0; }\n',
+      "src/native.h": "int native(void);\n",
+      "src/Widget.vue": "<template><div>hello</div></template>\n",
+    },
+    ["--skeleton"]
+  );
+  const { result, report } = healthReport(dir);
+  const truth = find(report, "summary.truth");
+  assert.equal(truth.status, "pass", JSON.stringify(truth));
+  assert.equal(result.code, 0, result.out);
+});

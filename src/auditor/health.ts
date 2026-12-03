@@ -661,12 +661,42 @@ export function auditSnapshot(options: HealthOptions): HealthReport {
   let summarisedFiles = 0;
   for (const file of manifest.files) {
     if (file.summary === undefined) continue;
-    if (file.inclusionMode === "preview" || file.emptyLinesRemoved === true) continue;
+    // A signature summary describes the whole source file by design, while the body collapses
+    // function bodies; names inside those bodies cannot appear in the emitted text. The pack check
+    // already skips this mode for the same reason.
+    if (
+      file.inclusionMode === "preview" ||
+      file.inclusionMode === "signatures" ||
+      file.emptyLinesRemoved === true
+    ) {
+      continue;
+    }
     const body = bodyByPath.get(file.relativePath);
     if (body === undefined) continue;
     summarisedFiles += 1;
     for (const claim of summaryClaims(file.summary)) {
       if (claim.value.includes(REDACTION_MARKER)) continue;
+      // Ruby and C/C++ profiles synthesise the ./ prefix the resolver needs; the source writes
+      // require_relative "user" or #include "board.h" without it.
+      const strippedImport =
+        claim.field === "imports" &&
+        claim.value.startsWith("./") &&
+        /\.(?:rb|rake|gemspec|c|h|cc|cpp|cxx|hpp|hxx|m|mm)$/i.test(file.relativePath)
+          ? claim.value.slice(2)
+          : null;
+      if (strippedImport !== null && body.includes(strippedImport)) {
+        claimsChecked += 1;
+        continue;
+      }
+      // The SFC profile adds the filename stem as an export/component for a template-only file,
+      // but that name need not appear in the markup.
+      if (
+        (claim.field === "exports" || claim.field === "reactComponents") &&
+        /\.(?:vue|svelte|astro)$/i.test(file.relativePath) &&
+        claim.value === (file.relativePath.split("/").pop() ?? "").replace(/\.[^.]+$/, "")
+      ) {
+        continue;
+      }
       claimsChecked += 1;
       if (!body.includes(claim.value)) {
         summaryProblems.push(file.relativePath + " (" + claim.field + ")");

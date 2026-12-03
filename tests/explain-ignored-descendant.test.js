@@ -389,3 +389,20 @@ test("E1: explain still classifies a file it includes", (t) => {
   assert.equal(typeof result.kind, "string");
   assert.equal(result.language, "typescript");
 });
+
+test("explain refuses to follow a symlinked manifest out of the snapshot", (t) => {
+  const dir = makeRepo(t);
+  generateSnapshot(configFor(dir));
+  const snapshotDir = path.join(dir, "snapshot");
+  const manifest = path.join(snapshotDir, "manifest.json");
+  const outside = path.join(dir, "outside-manifest.json");
+  fs.copyFileSync(manifest, outside);
+  fs.rmSync(manifest);
+  try {
+    fs.symlinkSync(outside, manifest, "file");
+  } catch {
+    t.skip("this filesystem does not allow creating symlinks");
+  }
+  const result = explainPath(configFor(dir), "src/a.ts");
+  assert.equal(result.part, null, "the confined reader must not return the external manifest");
+});

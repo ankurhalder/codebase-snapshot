@@ -78,3 +78,11 @@ test("the Claude hook targets edits and pins the published CLI", () => {
   assert.match(command, /^npx -y codebase-snapshot@\d+\.\d+\.\d+ guard --hook claude$/);
   assert.ok(command.includes("codebase-snapshot@" + published + " "), "hook pins " + published);
 });
+
+test("the MCP registry publish waits for the npm release", () => {
+  const workflow = fs.readFileSync(".github/workflows/publish-mcp.yml", "utf8");
+  assert.match(workflow, /workflow_run:/);
+  assert.match(workflow, /workflows: \["Publish to NPM"\]/);
+  assert.doesNotMatch(workflow, /tags: \["v\*"\]/);
+  assert.match(fs.readFileSync("scripts/sync-docs.mjs", "utf8"), /agent-plugin\/plugin\.json/);
+});

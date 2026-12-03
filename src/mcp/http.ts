@@ -5,7 +5,7 @@ import { buildTools } from "./tools.js";
 import { GENERATOR_VERSION } from "../version.js";
 import { parseBearerToken } from "../auth.js";
 import type { McpServer } from "./server.js";
-import type { JsonRpcResponse } from "./protocol.js";
+import type { JsonRpcId, JsonRpcResponse } from "./protocol.js";
 import { modernHttpStatus, validateModernHttpHeaders } from "./http-headers.js";
 
 
@@ -140,13 +140,30 @@ export function createMcpHttpHandler(options: McpHttpHandlerOptions): McpHttpHan
   const token = options.token;
   const maxBody = options.maxBodyBytes ?? DEFAULT_MAX_BODY;
   const extraOrigins = options.allowedOrigins ?? [];
-  const createMcp = (): McpServer =>
+  // Modern Streamable HTTP is stateless: each POST gets a fresh McpServer. A cancellation is a
+  // separate POST, so a fresh server's empty map can never reach the call it is meant to stop.
+  // Keep one map per client scope, bounded so abandoned scopes cannot grow without limit.
+  const modernCancellations = new Map<string, Map<JsonRpcId, () => void>>();
+  const MAX_MODERN_SCOPES = 64;
+  const modernCancellationMap = (scope: string): Map<JsonRpcId, () => void> => {
+    let map = modernCancellations.get(scope);
+    if (map !== undefined) return map;
+    if (modernCancellations.size >= MAX_MODERN_SCOPES) {
+      const oldest = modernCancellations.keys().next().value;
+      if (oldest !== undefined) modernCancellations.delete(oldest);
+    }
+    map = new Map();
+    modernCancellations.set(scope, map);
+    return map;
+  };
+  const createMcp = (cancellations?: Map<JsonRpcId, () => void>): McpServer =>
     createServer({
       cwd: options.cwd,
       log,
-      // Each server owns its cancellation map. A map shared by every HTTP and SSE session keyed
-      // only by the JSON-RPC id let one client's `id: 1` overwrite another's, and let either one
-      // cancel the other's in-flight tool call.
+      // Each non-modern server owns its cancellation map. A map shared by every HTTP and SSE
+      // session keyed only by the JSON-RPC id let one client's `id: 1` overwrite another's, and
+      // let either one cancel the other's in-flight tool call.
+      ...(cancellations === undefined ? {} : { cancellations }),
       ...(options.noConfig === true ? { noConfig: true } : {}),
     });
   const toolCount = buildTools().length;
@@ -597,7 +614,8 @@ export function createMcpHttpHandler(options: McpHttpHandlerOptions): McpHttpHan
         // `Mcp-Session-Id` header is ignored rather than looked up. Sharing the anonymous pool
         // with a co-located legacy client would let that client's initialize overwrite the era
         // state, so a fresh dispatcher is the only state the request is entitled to.
-        server = createMcp();
+        const scope = supplied !== "" ? "session:" + supplied : "anonymous:" + anonymousKey(request);
+        server = createMcp(modernCancellationMap(scope));
       } else if (supplied !== "") {
         const now = Date.now();
         pruneSessions(now);

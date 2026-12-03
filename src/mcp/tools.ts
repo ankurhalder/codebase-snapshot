@@ -50,8 +50,8 @@ const MAX_RESULT_BYTES = 64 * 1024;
 const MAX_SEARCH_BYTES = 4 * 1024 * 1024;
 const MAX_PART_READ_BYTES = 16 * 1024 * 1024;
 
-function capResultText(text: string): { text: string; clipped: boolean } {
-  const clipped = truncateToBytes(text, MAX_RESULT_BYTES);
+function capResultText(text: string, maxBytes = MAX_RESULT_BYTES): { text: string; clipped: boolean } {
+  const clipped = truncateToBytes(text, maxBytes);
   return { text: clipped.isTruncated ? clipped.content : text, clipped: clipped.isTruncated };
 }
 
@@ -1033,15 +1033,18 @@ const readTool: ToolSpec = {
       return failure(relativePath + " is recorded in " + entry.part + " but its body could not be read. Run snapshot_generate.");
     }
     const window = windowText(body, fromLine, lineCount);
-    const cappedText = capResultText(window.text);
-    const returnedLines = cappedText.text.length === 0 ? 0 : cappedText.text.split("\n").length;
+    // Reserve room for the header and footer before capping the body. Capping the body at the
+    // full 64 KiB and then wrapping it in a header let the response cap cut trailing lines while
+    // the structured result still claimed they were returned.
+    const cappedText = capResultText(window.text, MAX_RESULT_BYTES - 1024);
+    const bodyLines = cappedText.text.length === 0 ? 0 : cappedText.text.split("\n").length;
     const header = [
       relativePath + " — " + entry.part + ", " + entry.layer + "/" + entry.kind + ", " + entry.language,
       window.totalLines === 0
         ? "This file is empty."
         : window.pastEnd
           ? "This file has " + window.totalLines + " line(s); fromLine=" + window.fromLine + " is past its end."
-          : "Lines " + window.fromLine + "–" + (window.fromLine + returnedLines - 1) + " of " + window.totalLines + ".",
+          : "Lines " + window.fromLine + "–" + (window.fromLine + bodyLines - 1) + " of " + window.totalLines + ".",
       ...(index.trust.indexSource === "snapshot" && entry.inclusionMode === "preview"
         ? ["Bounded preview: the snapshot holds this file's head and tail only."]
         : []),
@@ -1051,21 +1054,34 @@ const readTool: ToolSpec = {
     ];
     const text = [...header, "", cappedText.text];
     if (window.truncated || cappedText.clipped) {
-      text.push("", "Truncated. Call snapshot_read with fromLine=" + (window.fromLine + returnedLines) + " for the rest.");
+      text.push("", "Truncated. Call snapshot_read with fromLine=" + (window.fromLine + bodyLines) + " for the rest.");
     }
+    const response = capResponseText(text.join("\n"));
+    const clipped = cappedText.clipped || response.clipped;
+    // When the response cap fires after the body cap, count the body lines that actually survived
+    // the header prefix instead of reporting the pre-wrap body count.
+    const headerPrefix = header.join("\n") + "\n\n";
+    const delivered = response.text.startsWith(headerPrefix)
+      ? response.text.slice(headerPrefix.length)
+      : "";
+    const returnedLines = response.clipped
+      ? delivered.length === 0
+        ? 0
+        : delivered.split("\n").length
+      : bodyLines;
     return {
-      text: capResponseText(text.join("\n")).text,
+      text: response.text,
       structured: {
         path: entry.relativePath,
         part: entry.part,
         fromLine: window.fromLine,
         returnedLines,
         totalLines: window.totalLines,
-        ...(!cappedText.clipped && window.truncated
+        ...(!clipped && window.truncated
           ? { nextFromLine: window.fromLine + returnedLines }
           : {}),
-        truncated: window.truncated || cappedText.clipped,
-        pageable: !cappedText.clipped,
+        truncated: window.truncated || clipped,
+        pageable: !clipped,
         trust: index.trust,
       } as unknown as JsonObject,
     };

@@ -385,3 +385,23 @@ test("single-quoted shell values are literals, double-quoted expansions survive"
     assert.equal(bare.redacted, "DB_PASSWORD=$VAR", file + " bare");
   }
 });
+
+test("a later credential in a multi-variable Dockerfile ENV is masked across continuations", () => {
+  const input = "ENV NODE_ENV=production API_KEY=first_half \\\n  second_half_secret\n";
+  const first = scanAndRedactSecrets(input, DEFAULT_SECRET_PATTERNS, "Dockerfile");
+  assert.equal(first.redacted.includes("first_half"), false);
+  assert.equal(first.redacted.includes("second_half_secret"), false);
+  assert.match(first.redacted, /NODE_ENV=production/);
+  assert.ok(first.findings.length > 0);
+  const second = scanAndRedactSecrets(first.redacted, DEFAULT_SECRET_PATTERNS, "Dockerfile");
+  assert.equal(second.findings.length, 0);
+  assert.equal(second.redacted, first.redacted);
+});
+
+test("a credential on a Dockerfile continuation line is masked without hiding the first line", () => {
+  const input = "ENV NODE_ENV=production \\\n  API_KEY=secret_value\n";
+  const result = scanAndRedactSecrets(input, DEFAULT_SECRET_PATTERNS, "Dockerfile");
+  assert.equal(result.redacted.includes("secret_value"), false);
+  assert.match(result.redacted, /NODE_ENV=production/);
+  assert.match(result.redacted, /API_KEY=\[REDACTED/);
+});

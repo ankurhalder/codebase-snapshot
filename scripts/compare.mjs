@@ -147,7 +147,7 @@ console.log("repo: " + repo);
 console.log("question: " + question);
 console.log("");
 console.log("Caveats, stated because they change the answer:");
-console.log("- Token counts are each tool's own. codebase-snapshot estimates ceil(bytes / 4); repomix uses its own tokenizer, so the counts are not interchangeable.");
+console.log("- Token counts are each tool's own. codebase-snapshot uses its structural estimate (word, punctuation and newline runs), not ceil(bytes / 4); repomix uses its own tokenizer, so the counts are not interchangeable.");
 console.log("- File sets differ: this tool applies its own ignore rules and skips binaries; repomix applies its defaults.");
 console.log("- A slice or budget is the same snapshot narrowed after scanning, so its time is the full scan plus the plan, not a cheaper scan.");
 finish(0);

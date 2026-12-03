@@ -340,3 +340,15 @@ test("the CLI accepts mcp --no-config without a config file", (t) => {
   });
   assert.equal(run.status, 0, run.stderr);
 });
+
+test("snapshot_read reports the response cap instead of claiming a complete page", async (t) => {
+  const body = Array.from({ length: 200 }, (_, index) => "export const line" + index + " = \"" + "x".repeat(400) + "\";").join("\n");
+  const root = makeRepo(t, { "src/big.ts": body + "\n" });
+  const context = contextFor(root);
+  await call("snapshot_generate", {}, context);
+  const result = await call("snapshot_read", { path: "src/big.ts", lines: 200 }, context);
+  assert.equal(result.isError, undefined, result.text);
+  assert.equal(result.structured.truncated, true);
+  assert.equal(result.structured.pageable, false);
+  assert.equal(Object.prototype.hasOwnProperty.call(result.structured, "nextFromLine"), false);
+});

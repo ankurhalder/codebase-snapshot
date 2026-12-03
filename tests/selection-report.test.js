@@ -67,3 +67,13 @@ test("editing selection.md is drift validate reports", (t) => {
   assert.notEqual(validated.code, 0);
   assert.match(validated.out, /selection\.md/);
 });
+
+test("a budget with only parts and manifest still writes selection.md", (t) => {
+  const root = repo(t);
+  const generated = run(
+    ["generate", "--budget-tokens", "500", "--only-artifacts", "parts,manifest"],
+    root
+  );
+  assert.equal(generated.code, 0, generated.out);
+  assert.ok(fs.existsSync(path.join(root, "snapshot", "reports", "selection.md")));
+});

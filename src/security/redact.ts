@@ -952,6 +952,48 @@ function endsWithDockerContinuation(line: string): boolean {
   return count % 2 === 1;
 }
 
+/** The first sensitive KEY=VALUE assignment on a physical line, across a continued instruction. */
+function firstSensitiveAssignment(
+  segments: string[],
+  start: number,
+  end: number
+): { at: number; valueStart: number } | null {
+  const assignment = /(?:^|[ \t])([A-Za-z_][A-Za-z0-9_]*)[ \t]*=[ \t]*/g;
+  for (let at = start; at <= end; at += 2) {
+    const line = segments[at] ?? "";
+    assignment.lastIndex = 0;
+    let match: RegExpExecArray | null;
+    while ((match = assignment.exec(line)) !== null) {
+      const key = match[1] ?? "";
+      if (!CREDENTIAL_KEY_TAIL.test(key)) continue;
+      const valueStart = match.index + match[0].length;
+      let raw = line.slice(valueStart).replace(/\\[ \t]*$/, "").trim();
+      // ENV KEY=\ followed by a continuation line carries the value on that line, not on the
+      // assignment line. Probe the continuation before deciding the key has no literal value.
+      if (raw === "") {
+        if (!endsWithDockerContinuation(line)) continue;
+        for (let next = at + 2; next <= end; next += 2) {
+          const part = (segments[next] ?? "").replace(/\\[ \t]*$/, "").trim();
+          if (part !== "") {
+            raw = part;
+            break;
+          }
+        }
+      }
+      if (
+        raw === "" ||
+        isMarkerLine(raw) ||
+        isPlaceholderValue(raw) ||
+        /^\$[({A-Za-z_]/.test(raw)
+      ) {
+        continue;
+      }
+      return { at, valueStart };
+    }
+  }
+  return null;
+}
+
 function redactDockerfileEnv(
   text: string,
   filePath: string | undefined,
@@ -964,6 +1006,32 @@ function redactDockerfileEnv(
     if (line === undefined) continue;
     const match = DOCKERFILE_ENV.exec(line);
     if (match === null) continue;
+    // The modern KEY=VALUE form can put several variables on one instruction. Checking only the
+    // first key let NODE_ENV=production API_KEY=secret through, and a continuation line has no
+    // key of its own for the per-line rules to recognise.
+    const assignmentForm = (match[5] ?? "").includes("=");
+    if (assignmentForm) {
+      let end = index;
+      let current = line;
+      while (endsWithDockerContinuation(current) && end + 2 < segments.length) {
+        end += 2;
+        current = segments[end] ?? "";
+      }
+      const found = firstSensitiveAssignment(segments, index, end);
+      if (found === null) continue;
+      for (let at = index; at <= end; at += 2) {
+        if (at < found.at) continue;
+        const body = segments[at] ?? "";
+        const keep = endsWithDockerContinuation(body);
+        segments[at] =
+          at === found.at
+            ? body.slice(0, found.valueStart) + REDACTION_MARKER + (keep ? " \\" : "")
+            : maskLineContent(body.replace(/\\[ \t]*$/, "")) + (keep ? " \\" : "");
+      }
+      recordFinding(found.at / 2 + 1, ["dockerfile-env-secret"]);
+      index = end;
+      continue;
+    }
     if (!CREDENTIAL_KEY_TAIL.test(match[4] ?? "")) continue;
     const value = (match[6] ?? "").trim();
     const continuationLines: number[] = [];

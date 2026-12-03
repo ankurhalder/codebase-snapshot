@@ -1,5 +1,7 @@
 import * as path from "node:path";
 import type { ImpactAffectedFile, ImpactReport, ImpactRoute, ImpactTestFile } from "./impact.js";
+import { findSecretInPath } from "./scanner/files.js";
+import { escapeControls } from "./terminal.js";
 import type { TrustEnvelope } from "./types.js";
 
 /** The hook hosts this command can shape output for. */
@@ -22,6 +24,8 @@ export interface GuardReport {
   changed: string[];
   gaps: GuardGap[];
   trust: TrustEnvelope;
+  /** How the traversal matched: symbol-resolved or file-level wildcard. */
+  confidence: "symbol-pruned" | "file-import";
   truncated: boolean;
   omitted: { consumers: number; tests: number; routes: number };
 }
@@ -41,22 +45,27 @@ function take<T>(values: readonly T[], limit: number): { taken: T[]; omitted: nu
   return { taken: values.slice(0, limit), omitted: Math.max(0, values.length - limit) };
 }
 
+/** A path in a report is still untrusted input; mask and escape it the way impact does. */
+function safePath(value: string): string {
+  return escapeControls(findSecretInPath(value)?.masked ?? value);
+}
+
 function toGap(entry: ImpactAffectedFile): GuardGap {
   return {
     kind: "consumer",
-    path: entry.path,
+    path: safePath(entry.path),
     distance: entry.distance,
-    via: entry.via,
+    via: safePath(entry.via),
     ...(entry.confidence === undefined ? {} : { confidence: entry.confidence }),
   };
 }
 
 function testGap(entry: ImpactTestFile): GuardGap {
-  return { kind: "test", path: entry.path, covers: [...entry.covers] };
+  return { kind: "test", path: safePath(entry.path), covers: entry.covers.map(safePath) };
 }
 
 function routeGap(entry: ImpactRoute): GuardGap {
-  return { kind: "route", path: entry.path, methods: [...entry.methods] };
+  return { kind: "route", path: safePath(entry.path), methods: [...entry.methods] };
 }
 
 /**
@@ -65,10 +74,11 @@ function routeGap(entry: ImpactRoute): GuardGap {
  * and affected routes. It never repeats a file the change already touched.
  */
 export function buildGuardReport(impact: ImpactReport): GuardReport {
-  const changed = impact.changed
+  const rawChanged = impact.changed
     .filter((entry) => entry.deleted !== true)
     .map((entry) => entry.path);
-  const changedSet = new Set(changed);
+  const changedSet = new Set(rawChanged);
+  const changed = rawChanged.map(safePath);
 
   const consumers = impact.affected.filter((entry) => !changedSet.has(entry.path));
   const tests = impact.tests.filter((entry) => !changedSet.has(entry.path));
@@ -84,11 +94,19 @@ export function buildGuardReport(impact: ImpactReport): GuardReport {
     ...routePart.taken.map(routeGap),
   ];
 
+  const symbolPruned = impact.affected.some(
+    (entry) =>
+      entry.impactKind === "direct-symbol" ||
+      entry.impactKind === "reexport" ||
+      entry.impactKind === "namespace-or-cjs"
+  );
+
   return {
     schemaVersion: 1,
     changed,
     gaps,
     trust: impact.trust,
+    confidence: symbolPruned ? "symbol-pruned" : "file-import",
     truncated:
       impact.truncated ||
       consumerPart.omitted > 0 ||
@@ -145,7 +163,7 @@ export function renderGuardText(report: GuardReport): string {
         " route(s) omitted"
     );
   }
-  lines.push("  coverage: " + report.trust.coverage + " · confidence: symbol-pruned");
+  lines.push("  coverage: " + report.trust.coverage + " · confidence: " + report.confidence);
   return lines.join("\n");
 }
 
@@ -176,7 +194,7 @@ export function renderGuardHookText(report: GuardReport, maxChars = MAX_HOOK_CHA
       lines.push("  route " + gap.path + (gap.methods && gap.methods.length > 0 ? " (" + gap.methods.join(", ") + ")" : ""));
     }
   }
-  lines.push("coverage: " + report.trust.coverage + " · confidence: symbol-pruned");
+  lines.push("coverage: " + report.trust.coverage + " · confidence: " + report.confidence);
   lines.push("run: npx codebase-snapshot brief --diff HEAD");
   return truncateGuardText(lines.join("\n"), maxChars);
 }

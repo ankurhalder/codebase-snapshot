@@ -95,6 +95,10 @@ function baselineUsable(manifest: Manifest, config: ResolvedSnapshotConfig): boo
   if (manifest.generator.version !== GENERATOR_VERSION) return false;
   if (manifest.config.digest === undefined || manifest.config.digest !== configDigest(config)) return false;
   if (manifest.slice !== undefined || manifest.budget !== undefined || manifest.delta !== undefined) return false;
+  // A manifest written with parts disabled is a metadata baseline, not a readable body store.
+  // Reusing it as "snapshot" made snapshot_read try to open part files that were never written;
+  // the overlay path reads the redacted file from the working tree instead.
+  if (manifest.config.artifacts.parts === false) return false;
   return true;
 }
 

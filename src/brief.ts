@@ -16,6 +16,8 @@ export interface BriefInput {
   question?: string;
   changes?: ImpactChanges;
   diff?: string;
+  /** True when the caller already redacted the diff with its source file types. */
+  diffIsRedacted?: boolean;
   diffNotes?: string[];
   readBody: (relativePath: string) => string | null;
   secretRules: readonly SecretRule[];
@@ -179,7 +181,10 @@ export function buildBrief(input: BriefInput): BriefResult {
 
   let preambleTokens = estimateTokens(header.join("\n"));
   if (input.diff !== undefined && input.diff.trim().length > 0) {
-    const redacted = scanAndRedactSecrets(input.diff, input.secretRules, "diff").redacted;
+    const redacted =
+      input.diffIsRedacted === true
+        ? input.diff
+        : scanAndRedactSecrets(input.diff, input.secretRules, "diff").redacted;
     const diffBudget = Math.max(120, Math.floor((maxTokens - preambleTokens) * (targets.length > 0 ? 0.5 : 0.9)));
     let diffBody = redacted;
     if (estimateTokens(diffBody) > diffBudget) {

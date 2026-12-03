@@ -886,6 +886,19 @@ export function parseCliArgs(argv: string[]): ParsedInvocation {
       throw new UsageError("guard --hook already runs on the payload; do not pass --changed.");
     }
   }
+  if (command === "guard") {
+    // Each of these names a different base for the change. Guard used to accept the combination
+    // and silently prefer one, which is exactly the "flag accepted and ignored" failure.
+    if (paths !== undefined && rawDiff !== undefined) {
+      throw new UsageError("guard accepts either --diff <ref> or --paths <a,b>, not both.");
+    }
+    if (values.changed === true && paths !== undefined) {
+      throw new UsageError("guard --changed reads the working tree; do not combine it with --paths.");
+    }
+    if (values.changed === true && rawDiff !== undefined) {
+      throw new UsageError("guard --changed reads the working tree; do not combine it with --diff.");
+    }
+  }
   const maxChars = parseCountOption(values["max-chars"] as string | undefined, "max-chars", 200);
   if (maxChars !== undefined && maxChars > 10000) {
     throw new UsageError(`--max-chars must be at most 10000, received ${maxChars}.`);
@@ -2261,6 +2274,8 @@ async function runGuardCommand(
       changes,
       manifestPath,
       ...(trust === undefined ? {} : { trust }),
+      ...(invocation.depth === undefined ? {} : { depth: invocation.depth }),
+      ...(invocation.maxResults === undefined ? {} : { maxResults: invocation.maxResults }),
     });
     const report = buildGuardReport(impact);
     if (client !== undefined) {
@@ -3059,7 +3074,7 @@ async function runCommand(argv: string[]): Promise<number> {
         manifest,
         ...(question === undefined ? {} : { question }),
         ...(changes === undefined ? {} : { changes }),
-        ...(diffText === undefined ? {} : { diff: diffText }),
+        ...(diffText === undefined ? {} : { diff: diffText, diffIsRedacted: true }),
         ...(diffNotes.length === 0 ? {} : { diffNotes }),
         readBody,
         secretRules: resolved.secretRules,

@@ -779,7 +779,12 @@ export function computeImpact(input: ImpactInput): ImpactReport {
           )
         )
       : undefined;
-  const coverage = input.trust?.coverage ?? (truncated || depthTruncated || notInSnapshot.length > 0 ? "partial" : "complete");
+  // The impact walk has its own partiality signals. A live-index trust envelope describes the
+  // index read, not this traversal, so it must not overwrite a depth/maxResults truncation with
+  // "complete": the Change Guard skill treats coverage as a stop condition.
+  const impactPartial = truncated || depthTruncated || notInSnapshot.length > 0;
+  const coverage =
+    input.trust?.coverage === "partial" || impactPartial ? "partial" : "complete";
   const trust: TrustEnvelope = {
     indexSource: input.trust?.indexSource ?? "snapshot",
     freshness: input.trust?.freshness ?? "unknown",
@@ -794,7 +799,10 @@ export function computeImpact(input: ImpactInput): ImpactReport {
       input.trust?.sensitiveExcludedCount ??
       manifest.skipped.filter((skip) => skip.reason === "sensitive-file").length,
     redactedLines: input.trust?.redactedLines ?? manifest.totals.redactedLines,
-    omittedCount: input.trust?.omittedCount ?? notInSnapshot.length + (truncated ? 1 : 0),
+    omittedCount:
+      (input.trust?.omittedCount ?? 0) +
+      notInSnapshot.length +
+      (truncated || depthTruncated ? 1 : 0),
     unresolvedCount: unresolved.length,
     reasons: [...(input.trust?.reasons ?? []), ...warnings],
   };

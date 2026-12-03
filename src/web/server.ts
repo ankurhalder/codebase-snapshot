@@ -2,7 +2,7 @@ import * as http from "node:http";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { randomBytes, timingSafeEqual } from "node:crypto";
-import { assertServerSafeConfig, loadConfigFileDetailed } from "../config.js";
+import { assertServerSafeConfig, loadConfigFileDetailed, resolveConfig } from "../config.js";
 import { createMcpHttpHandler } from "../mcp/http.js";
 import { generateInWorker } from "../mcp/generate-worker.js";
 import { analysisInWorker } from "../mcp/analysis-worker.js";
@@ -11,7 +11,7 @@ import { assertPublicHost, cloneRepository, makeCloneDirectory, parseRemoteSourc
 import { describeManifestShapeProblem } from "../validator/validate.js";
 import { sensitiveSnapshotProblem } from "../mcp/workspace.js";
 import { readConfinedBytes, readConfinedText } from "../security/confine.js";
-import type { Manifest } from "../types.js";
+import type { Manifest, SecretRule } from "../types.js";
 import { writeZip } from "./zip.js";
 import { parseBearerToken } from "../auth.js";
 import { SERVE_PAGE } from "./ui.js";
@@ -528,9 +528,18 @@ export async function startWebServer(options: ServeOptions): Promise<ServeHandle
             );
             // The audit runs on what was just written, so the page shows whether the artifact is
             // safe to hand over rather than only how big it is.
+            // The CLI and MCP pass the project's custom secret rules into the audit. Serve used
+            // to run only the built-in patterns, so a custom-pattern leak survived with a 100/100
+            // score on the surface a browser user is most likely to trust.
+            const auditConfig = resolveConfig(runConfig, undefined, target);
+            const auditRules = auditConfig.customSecretRules ?? [];
             const audit = await analysisInWorker({
               task: "health",
-              options: { snapshotDir, repoDir: target },
+              options: {
+                snapshotDir,
+                repoDir: target,
+                ...(auditRules.length === 0 ? {} : { secretRules: auditRules }),
+              },
             });
             if (!audit.ok) {
               send(500, { error: audit.message });
@@ -599,21 +608,40 @@ export async function startWebServer(options: ServeOptions): Promise<ServeHandle
         send(404, { error: "no manifest.json under " + target });
         return;
       }
-      void analysisInWorker({
-        task: "health",
-        options: { snapshotDir: target, repoDir },
-      })
-        .then((analysis) => {
+      // Honour the repository's custom secret rules on this endpoint too. A config that cannot be
+      // loaded or is unsafe for this surface leaves the built-in patterns in place rather than
+      // failing the health read; the CLI and MCP remain the strict paths.
+      void (async () => {
+        let healthSecretRules: SecretRule[] = [];
+        try {
+          const loadedConfig = await loadConfigFileDetailed(repoDir, { allowExecutableConfig: false });
+          if (loadedConfig.errors.length === 0 && loadedConfig.config !== null) {
+            assertServerSafeConfig(loadedConfig.config, loadedConfig.file ?? repoDir);
+            healthSecretRules =
+              resolveConfig(loadedConfig.config, undefined, repoDir).customSecretRules ?? [];
+          }
+        } catch {
+          healthSecretRules = [];
+        }
+        try {
+          const analysis = await analysisInWorker({
+            task: "health",
+            options: {
+              snapshotDir: target,
+              repoDir,
+              ...(healthSecretRules.length === 0 ? {} : { secretRules: healthSecretRules }),
+            },
+          });
           if (!analysis.ok) {
             send(500, { error: analysis.message });
             return;
           }
           const report = analysis.result as ReturnType<typeof auditSnapshot>;
           send(200, { score: report.score, counts: report.counts, checks: report.checks });
-        })
-        .catch((error: unknown) => {
+        } catch (error) {
           send(500, { error: error instanceof Error ? error.message : String(error) });
-        });
+        }
+      })();
       return;
     }
 
