@@ -952,6 +952,16 @@ function endsWithDockerContinuation(line: string): boolean {
   return count % 2 === 1;
 }
 
+/** A value that is a marker, a placeholder, or wholly a runtime reference. */
+function isBenignDockerValue(value: string): boolean {
+  return (
+    value === "" ||
+    isMarkerLine(value) ||
+    isPlaceholderValue(value) ||
+    /^\$[({A-Za-z_]/.test(value)
+  );
+}
+
 /** The first sensitive KEY=VALUE assignment on a physical line, across a continued instruction. */
 function firstSensitiveAssignment(
   segments: string[],
@@ -967,27 +977,19 @@ function firstSensitiveAssignment(
       const key = match[1] ?? "";
       if (!CREDENTIAL_KEY_TAIL.test(key)) continue;
       const valueStart = match.index + match[0].length;
-      let raw = line.slice(valueStart).replace(/\\[ \t]*$/, "").trim();
-      // ENV KEY=\ followed by a continuation line carries the value on that line, not on the
-      // assignment line. Probe the continuation before deciding the key has no literal value.
-      if (raw === "") {
-        if (!endsWithDockerContinuation(line)) continue;
-        for (let next = at + 2; next <= end; next += 2) {
-          const part = (segments[next] ?? "").replace(/\\[ \t]*$/, "").trim();
-          if (part !== "") {
-            raw = part;
-            break;
-          }
-        }
+      const parts: string[] = [];
+      const first = line.slice(valueStart).replace(/\\[ \t]*$/, "").trim();
+      if (first !== "") parts.push(first);
+      if (first === "" && !endsWithDockerContinuation(line)) continue;
+      for (let next = at + 2; next <= end; next += 2) {
+        const part = (segments[next] ?? "").replace(/\\[ \t]*$/, "").trim();
+        if (part !== "") parts.push(part);
       }
-      if (
-        raw === "" ||
-        isMarkerLine(raw) ||
-        isPlaceholderValue(raw) ||
-        /^\$[({A-Za-z_]/.test(raw)
-      ) {
-        continue;
-      }
+      if (parts.length === 0) continue;
+      // Only skip when every physical piece is benign. A placeholder on the first line must not
+      // exempt a literal secret on a continuation, and a variable on one line must not exempt a
+      // literal on another.
+      if (parts.every(isBenignDockerValue)) continue;
       return { at, valueStart };
     }
   }

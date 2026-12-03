@@ -405,3 +405,10 @@ test("a credential on a Dockerfile continuation line is masked without hiding th
   assert.match(result.redacted, /NODE_ENV=production/);
   assert.match(result.redacted, /API_KEY=\[REDACTED/);
 });
+
+test("a placeholder first line does not exempt a secret continuation", () => {
+  const input = "ENV API_KEY=replace-me-with-real-key \\\n  actual_secret_987654\n";
+  const result = scanAndRedactSecrets(input, DEFAULT_SECRET_PATTERNS, "Dockerfile");
+  assert.equal(result.redacted.includes("actual_secret_987654"), false);
+  assert.ok(result.findings.length > 0);
+});
