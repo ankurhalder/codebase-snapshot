@@ -163,6 +163,30 @@ function collectStatStamps(
     for (const dirty of gitState.dirtyPaths) candidates.add(dirty);
   } else {
     if (manifest.files.length > 500) return [];
+    // A new file in a pre-existing directory changes that directory's mtime, not the root's.
+    // Ancestors of included files were stamped, but an empty (or previously all-ignored)
+    // directory had no included descendant, so `lib/new.ts` was invisible until something else
+    // changed. Stamp every directory, bounded; over the bound, bypass the cache entirely.
+    const directories: string[] = [];
+    const pending = [""];
+    while (pending.length > 0) {
+      const directory = pending.shift() as string;
+      let entries: fs.Dirent[];
+      try {
+        entries = fs.readdirSync(path.join(config.cwd, directory), { withFileTypes: true });
+      } catch {
+        continue;
+      }
+      for (const entry of entries) {
+        if (!entry.isDirectory()) continue;
+        if (entry.name === ".git" || entry.name === "node_modules") continue;
+        const relative = directory === "" ? entry.name : directory + "/" + entry.name;
+        directories.push(relative);
+        pending.push(relative);
+        if (directories.length > 500) return [];
+      }
+    }
+    for (const directory of directories) candidates.add(directory);
     for (const file of manifest.files) {
       candidates.add(file.relativePath);
       // Every ancestor directory, not only the immediate parent: a new file in `src/` changes

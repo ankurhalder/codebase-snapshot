@@ -22,6 +22,7 @@ import type { SymbolQueryTarget, SymbolReference } from "./ast/ts-program.js";
 import { explainPath, renderExplainText } from "./explain.js";
 import {
   ARTIFACT_NAMES,
+  assertServerSafeConfig,
   findConfigFile,
   loadConfigFileDetailed,
   parseByteSize,
@@ -359,28 +360,32 @@ Options:
   --all-members                 Audit every snapshot a --workspace run wrote
   --deep                        Replay every full body against the source on disk
 
-  impact and brief:
-  --diff <ref>                  Compare the working tree against this git ref
-  --paths <a,b>                 Treat these repository-relative paths as the change
-  --depth <n>                   Reverse-import hops to follow (default: 3, max: 8)
-  --max-results <n>             Cap affected files (default: 200, max: 1000)
+  impact only:
   --tests-paths                 Print candidate test paths, one per line
   --run                         Run the detected test runner (text format only)
   --precise                     Add bounded compiler-resolved symbol references
+  --include-imports             Include outgoing imports of changed files
+  --include-cycles              Include import cycles in the impacted subgraph
 
   guard only:
   --hook <client>               Read one hook payload from stdin: claude | copilot | codex | raw
   --changed                     Check the working tree against HEAD (default when no --hook)
   --max-chars <n>               Cap the model-facing hook text (default 1200, max 10000)
-  --include-imports             Include outgoing imports of changed files
-  --include-cycles              Include import cycles in the impacted subgraph
-  --no-live                     Require the persisted snapshot instead of the live index
-  --no-cache                    Bypass the OS live-index summary cache
+
+  brief only:
   --max-tokens <n>              Brief token budget (default: 12000, minimum: 500)
   --lines-per-file <n>          Brief lines per file (default: 80)
   --include-tests               Include candidate tests in the brief
   --copy                        Copy the brief to the clipboard
   --out <path>                  Write the brief inside the repository
+
+  impact, guard and brief:
+  --diff <ref>                  Compare the working tree against this git ref
+  --paths <a,b>                 Treat these repository-relative paths as the change
+  --depth <n>                   Reverse-import hops to follow (default: 3, max: 8)
+  --max-results <n>             Cap affected files (default: 200, max: 1000)
+  --no-live                     Require the persisted snapshot instead of the live index
+  --no-cache                    Bypass the OS live-index summary cache
 
   skill only:
   --install                     Write the skill into the repository instead of printing
@@ -2227,6 +2232,13 @@ async function readStdin(limit = 1024 * 1024): Promise<string> {
  * guard that misses one warning, so an error becomes an empty response and a
  * stderr note; the direct command still fails loudly.
  */
+/** The documented hook answer when the repository config cannot be used. */
+function guardHookSkipped(message: string): number {
+  warn("guard: " + message + " (hook skipped)");
+  process.stdout.write("{}\n");
+  return 0;
+}
+
 async function runGuardCommand(
   invocation: ParsedInvocation,
   resolved: ResolvedSnapshotConfig
@@ -2525,7 +2537,19 @@ async function runCommand(argv: string[]): Promise<number> {
       });
       sourceProvenance = clone.provenance;
       const outDir = path.resolve(invocation.cwd, invocation.outDir ?? "snapshot");
-      invocation = { ...invocation, cwd: clone.directory, outDir, noConfig: true };
+      // `--delta` is relative to where the user ran the command, not to the temporary clone that
+      // becomes `cwd` below. Resolve it before the swap, as outDir already was.
+      const delta =
+        invocation.delta === undefined
+          ? undefined
+          : path.resolve(invocation.cwd, invocation.delta);
+      invocation = {
+        ...invocation,
+        cwd: clone.directory,
+        outDir,
+        ...(delta === undefined ? {} : { delta }),
+        noConfig: true,
+      };
       info(
         "   Source: " + parsed.source.owner + "/" + parsed.source.repo + "@" + clone.commit.slice(0, 12) +
           " (fetched " + clone.provenance.fetchedAt + ")"
@@ -2550,12 +2574,27 @@ async function runCommand(argv: string[]): Promise<number> {
     }
   }
 
+  // A hook is an automatic command: it runs on every agent edit, in repositories the user has not
+  // audited. It gets the same treatment as the MCP server and `serve`: JSON config is data, an
+  // executable config is refused, and a broken config must not break the agent's turn.
+  const guardHook = invocation.command === "guard" && invocation.hook !== undefined;
   // `diff` compares two manifests and never needs a repository config; importing one would
   // execute repository code to answer a question about files. --no-config also skips it.
   const skipConfig = invocation.noConfig || invocation.command === "diff";
-  const loaded = skipConfig
-    ? { config: null, warnings: [], errors: [], file: null }
-    : await loadConfigFileDetailed(invocation.cwd);
+  let loaded: Awaited<ReturnType<typeof loadConfigFileDetailed>>;
+  if (skipConfig) {
+    loaded = { config: null, warnings: [], errors: [], file: null };
+  } else {
+    try {
+      loaded = await loadConfigFileDetailed(
+        invocation.cwd,
+        guardHook ? { allowExecutableConfig: false } : {}
+      );
+    } catch (error) {
+      if (guardHook) return guardHookSkipped((error as Error).message);
+      return fail(invocation.format, (error as Error).message);
+    }
+  }
   if (invocation.noConfig) info("⚙  --no-config: using built-in defaults, config file ignored");
   // A config that exists but cannot be read must not silently fall back to the defaults: the
   // resulting snapshot would ignore every setting the developer wrote and still report success.
@@ -2563,11 +2602,19 @@ async function runCommand(argv: string[]): Promise<number> {
   // one message through `fail`, which is what keeps a `--format json` invocation from answering
   // with an empty stdout. The non-fatal warnings are still listed as they are discovered.
   if (loaded.errors.length > 0) {
+    if (guardHook) return guardHookSkipped(loaded.errors.join("; "));
     return fail(
       invocation.format,
       `The config file could not be read: ${loaded.errors.join("; ")}. ` +
         "Fix it, or delete it to use the defaults."
     );
+  }
+  if (guardHook) {
+    try {
+      assertServerSafeConfig(loaded.config, loaded.file ?? invocation.cwd);
+    } catch (error) {
+      return guardHookSkipped((error as Error).message);
+    }
   }
   for (const warning of loaded.warnings) warn(`⚠ Config: ${warning}`);
   if (loaded.file) info(`⚙  Using config ${path.relative(process.cwd(), loaded.file) || loaded.file}`);
@@ -2580,6 +2627,9 @@ async function runCommand(argv: string[]): Promise<number> {
       invocation.cwd
     );
   } catch (err) {
+    // Hook mode is fail-open even for configuration errors. A repository whose config is being
+    // edited is exactly when this runs; an empty object is the documented answer.
+    if (guardHook) return guardHookSkipped((err as Error).message);
     // An unusable setting is a hard error, never a fallback — and a JSON consumer still receives
     // exactly one document rather than a stack trace on stderr and an empty stdout.
     return fail(invocation.format, (err as Error).message);
@@ -2700,7 +2750,10 @@ async function runCommand(argv: string[]): Promise<number> {
           const memberLoaded = await loadConfigFileDetailed(canonicalRepo, {
             allowExecutableConfig: false,
           });
-          if (memberLoaded.errors.length === 0) {
+          // A member with no config must keep the root rules. Resolving `null` here replaced
+          // them with the built-in set, silently dropping every custom pattern the workspace
+          // declared.
+          if (memberLoaded.errors.length === 0 && memberLoaded.config !== null) {
             memberSecretRules =
               resolveConfig(memberLoaded.config, { cwd: repoDir }, repoDir).customSecretRules ?? [];
           }
@@ -3032,6 +3085,17 @@ async function runCommand(argv: string[]): Promise<number> {
         if (result.status === 0) {
           const reportExcludes = [...resolved.excludePatterns, ...resolved.presetExclude];
           const filtered = filterAndRedactDiff(result.stdout, resolved.secretRules, {
+            cwd: resolved.cwd,
+            // The removed side of a hunk is not in the working tree; read it at the same ref so a
+            // partially changed PEM block or block scalar is masked on both sides.
+            readOld: (relativePath) => {
+              const shown = spawnSync(
+                "git",
+                ["-c", "core.quotepath=false", "show", ref + ":" + relativePath],
+                { cwd: resolved.cwd, encoding: "utf8", shell: false, maxBuffer: 64 * 1024 * 1024 }
+              );
+              return shown.status === 0 ? shown.stdout : null;
+            },
             // The diff report generated by `generate` applies the repository's include/exclude
             // rules; `brief --diff` used to pass only the secret rules, so a tracked file the
             // config excluded still appeared in the review pack.
@@ -3043,7 +3107,7 @@ async function runCommand(argv: string[]): Promise<number> {
           });
           diffText = filtered.text;
           if (filtered.omittedSensitive > 0) {
-            diffNotes.push(filtered.omittedSensitive + " sensitive file section(s) were omitted from the diff.");
+            diffNotes.push(filtered.omittedSensitive + " sensitive or excluded file section(s) were omitted from the diff.");
           }
           if (filtered.omittedUnparseable > 0) {
             diffNotes.push(filtered.omittedUnparseable + " unparseable file section(s) were omitted from the diff.");

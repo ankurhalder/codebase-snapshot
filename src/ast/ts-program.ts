@@ -596,14 +596,15 @@ export function findMultipleSymbolReferences(
       break;
     }
     const relative = relativeInRoot(roots.root, sourceFile.fileName);
-    const visit = (node: ts.Node): void => {
-      if (totalRefs >= maxResults) {
+    // An explicit stack, for the same reason ts-parser.ts and skeleton.ts use one: a generated
+    // file with thousands of chained binary expressions overflowed the call stack here even
+    // though the parser itself handles them.
+    const stack: ts.Node[] = [sourceFile];
+    while (stack.length > 0) {
+      const node = stack.pop() as ts.Node;
+      if (totalRefs >= maxResults || Date.now() > roots.deadline) {
         truncated = true;
-        return;
-      }
-      if (Date.now() > roots.deadline) {
-        truncated = true;
-        return;
+        break;
       }
       if (ts.isIdentifier(node)) {
         const symbol = checker.getSymbolAtLocation(node);
@@ -631,9 +632,14 @@ export function findMultipleSymbolReferences(
           }
         }
       }
-      ts.forEachChild(node, visit);
-    };
-    visit(sourceFile);
+      const children: ts.Node[] = [];
+      ts.forEachChild(node, (child) => {
+        children.push(child);
+      });
+      for (let index = children.length - 1; index >= 0; index -= 1) {
+        stack.push(children[index] as ts.Node);
+      }
+    }
     if (truncated) break;
   }
   return {

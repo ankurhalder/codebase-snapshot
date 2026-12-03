@@ -90,7 +90,9 @@ function parseIPv6(value: string): number[] | null {
   const left = halves[0] === "" ? [] : halves[0].split(":");
   const right = halves.length === 2 && halves[1] !== "" ? halves[1].split(":") : [];
   const groups: string[] = [...left, ...right];
-  if (halves.length === 1 && groups.length !== 8) return null;
+  // An embedded IPv4 dotted-quad is one `:`-separated element but expands to two groups, so a
+  // full uncompressed address such as `0:0:0:0:0:ffff:127.0.0.1` has seven elements. The
+  // expanded-length checks below are the authoritative ones.
   if (halves.length === 2 && groups.length > 7) return null;
 
   const expand = (group: string): string[] | null => {
@@ -158,7 +160,7 @@ function isPrivateIPv6(groups: readonly number[]): boolean {
   }
   // RFC 8215 local-use NAT64: 64:ff9b:1::/48. The public NAT64 prefix is the /96 checked above;
   // the local-use prefix is a separate /48 and was missed by the exact-prefix comparison.
-  if (first === 0x0064 && second === 0xff9b && third === 0x0001) return mapped(6);
+  if (first === 0x0064 && second === 0xff9b && third === 0x0001) return true;
   // 2002::/16 embeds the public IPv4 address in groups 1 and 2 (6to4).
   if (first === 0x2002) return mapped(1);
   return false;

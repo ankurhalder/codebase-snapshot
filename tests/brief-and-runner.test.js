@@ -119,7 +119,7 @@ test("brief --diff omits a tracked sensitive file and redacts a Dockerfile assig
   const parsed = JSON.parse(result.stdout);
   assert.equal(parsed.markdown.includes("leaked_env_value"), false);
   assert.equal(parsed.markdown.includes("docker_leaked_value"), false);
-  assert.match(parsed.markdown, /sensitive file section/);
+  assert.match(parsed.markdown, /sensitive or excluded file section/);
 });
 
 test("brief question mode includes the planner's files", (t) => {

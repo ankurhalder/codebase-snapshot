@@ -1,4 +1,6 @@
 import { spawnSync } from "node:child_process";
+import * as fs from "node:fs";
+import * as path from "node:path";
 import { findSecretInPath, isSensitivePath } from "../scanner/files.js";
 import { truncateToBytes } from "../partitioner/preview.js";
 import { fenceForText } from "../partitioner/chunker.js";
@@ -154,6 +156,124 @@ function diffSectionPaths(body: string): string[] {
   return [...paths];
 }
 
+interface FileRedactions {
+  byNewLine: Map<number, string>;
+  byOldLine: Map<number, string>;
+}
+
+/** Line-indexed redactions for one text, or null when nothing changes. */
+function lineRedactions(
+  text: string | null,
+  rules: readonly SecretRule[],
+  relativePath: string
+): Map<number, string> | null {
+  if (text === null) return null;
+  const redacted = scanAndRedactSecrets(text, rules, relativePath).redacted;
+  if (redacted === text) return null;
+  const before = text.split("\n");
+  const after = redacted.split("\n");
+  if (before.length !== after.length) return null;
+  const changed = new Map<number, string>();
+  for (let index = 0; index < before.length; index += 1) {
+    if (before[index] !== after[index]) changed.set(index + 1, after[index] as string);
+  }
+  return changed.size === 0 ? null : changed;
+}
+
+/**
+ * The redactions for both sides of a hunk.
+ *
+ * A -U3 hunk does not carry the `db_password: |` key or the PEM `BEGIN` header, so scanning the
+ * hunk alone cannot see that its middle lines belong to a secret block. Redacting the whole file
+ * on each side and replacing the matching hunk lines closes that gap for added, removed and
+ * context lines alike.
+ */
+function fullFileRedactions(
+  cwd: string,
+  newPath: string,
+  oldPath: string,
+  rules: readonly SecretRule[],
+  readOld?: (relativePath: string) => string | null
+): FileRedactions | null {
+  const inside = (relativePath: string): string | null => {
+    const absolute = path.resolve(cwd, relativePath);
+    const relative = path.relative(path.resolve(cwd), absolute);
+    if (relative === "" || relative === ".." || relative.startsWith(".." + path.sep) || path.isAbsolute(relative)) {
+      return null;
+    }
+    return absolute;
+  };
+  let newText: string | null = null;
+  const absolute = inside(newPath);
+  if (absolute !== null) {
+    try {
+      if (fs.lstatSync(absolute).isFile()) newText = fs.readFileSync(absolute, "utf8");
+    } catch {
+      newText = null;
+    }
+  }
+  let oldText: string | null = null;
+  if (readOld !== undefined) {
+    try {
+      oldText = readOld(oldPath);
+    } catch {
+      oldText = null;
+    }
+  }
+  const byNewLine = lineRedactions(newText, rules, newPath);
+  const byOldLine = lineRedactions(oldText, rules, oldPath);
+  if (byNewLine === null && byOldLine === null) return null;
+  return { byNewLine: byNewLine ?? new Map(), byOldLine: byOldLine ?? new Map() };
+}
+
+/** Replaces hunk lines with the full-file redaction at the matching side's line number. */
+function maskHunkAgainstFullFile(
+  section: string,
+  sourcePath: string,
+  oldPath: string,
+  cwd: string,
+  rules: readonly SecretRule[],
+  readOld?: (relativePath: string) => string | null
+): string {
+  const redactions = fullFileRedactions(cwd, sourcePath, oldPath, rules, readOld);
+  if (redactions === null) return section;
+  const lines = section.split("\n");
+  let oldLine = 0;
+  let newLine = 0;
+  let inHunk = false;
+  for (let index = 0; index < lines.length; index += 1) {
+    const line = lines[index] as string;
+    if (line.startsWith("@@ ")) {
+      const header = /^@@ -(\d+)(?:,\d+)? \+(\d+)/.exec(line);
+      if (header !== null) {
+        oldLine = Number(header[1]);
+        newLine = Number(header[2]);
+        inHunk = true;
+      }
+      continue;
+    }
+    if (!inHunk) continue;
+    const prefix = line[0];
+    if (prefix === "+") {
+      const replacement = redactions.byNewLine.get(newLine);
+      if (replacement !== undefined) lines[index] = prefix + replacement;
+      newLine += 1;
+    } else if (prefix === "-") {
+      const replacement = redactions.byOldLine.get(oldLine);
+      if (replacement !== undefined) lines[index] = prefix + replacement;
+      oldLine += 1;
+    } else if (prefix === " ") {
+      const added = redactions.byNewLine.get(newLine);
+      const removed = redactions.byOldLine.get(oldLine);
+      const replacement = added ?? removed;
+      if (replacement !== undefined) lines[index] = prefix + replacement;
+      oldLine += 1;
+      newLine += 1;
+    }
+  }
+  return lines.join("\n");
+}
+
 export interface FilteredDiff {
   text: string;
   omittedSensitive: number;
@@ -163,7 +283,11 @@ export interface FilteredDiff {
 export function filterAndRedactDiff(
   raw: string,
   secretRules: readonly SecretRule[],
-  options: { excluded?: (relativePath: string) => boolean } = {}
+  options: {
+    excluded?: (relativePath: string) => boolean;
+    cwd?: string;
+    readOld?: (relativePath: string) => string | null;
+  } = {}
 ): FilteredDiff {
   const sections: string[] = [];
   let omittedSensitive = 0;
@@ -186,7 +310,9 @@ export function filterAndRedactDiff(
       omittedSensitive += 1;
       continue;
     }
-    const sourcePath = paths[0] ?? "reports/diff.md";
+    // Prefer the new name: a rename from .ts to .yaml must be scanned as YAML, not as the
+    // source-code file the old header names.
+    const sourcePath = paths[paths.length - 1] ?? "reports/diff.md";
     const diffLines = rawSection.split("\n");
     const diffPrefixes = diffLines.map((line) => (/^[+\- ]/.test(line) ? line[0] : ""));
     const logicalLines = diffLines.map((line, index) =>
@@ -198,10 +324,22 @@ export function filterAndRedactDiff(
       sourcePath
     ).redacted;
     const logicalRedactedLines = logicalRedacted.split("\n");
-    sections.push(
+    const rebuilt =
       logicalRedactedLines.length === diffLines.length
         ? logicalRedactedLines.map((line, index) => diffPrefixes[index] + line).join("\n")
-        : scanAndRedactSecrets(rawSection, secretRules, sourcePath).redacted
+        : scanAndRedactSecrets(rawSection, secretRules, sourcePath).redacted;
+    const oldPath = paths.length > 1 ? (paths[0] as string) : sourcePath;
+    sections.push(
+      options.cwd === undefined
+        ? rebuilt
+        : maskHunkAgainstFullFile(
+            rebuilt,
+            sourcePath,
+            oldPath,
+            options.cwd,
+            secretRules,
+            options.readOld
+          )
     );
   }
   return { text: sections.join("\n"), omittedSensitive, omittedUnparseable };
@@ -223,13 +361,21 @@ export function generateDiffReport(
   let omittedSensitive = 0;
   let omittedUnparseable = 0;
 
-  const commands: Array<[string, string[]]> = [
-    ["Unstaged", ["diff", "--no-color", "--no-ext-diff", "--no-textconv"]],
-    ["Staged", ["diff", "--cached", "--no-color", "--no-ext-diff", "--no-textconv"]],
+  const commands: Array<[string, string[], string]> = [
+    ["Unstaged", ["diff", "--no-color", "--no-ext-diff", "--no-textconv", "--relative"], ":"],
+    [
+      "Staged",
+      ["diff", "--cached", "--no-color", "--no-ext-diff", "--no-textconv", "--relative"],
+      "HEAD",
+    ],
   ];
-  for (const [title, args] of commands) {
+  for (const [title, args, oldRef] of commands) {
     const result = runGit(cwd, args);
     if (!result.ok || result.out.trim() === "") continue;
+    const readOld = (relativePath: string): string | null => {
+      const shown = runGit(cwd, ["show", oldRef + relativePath]);
+      return shown.ok ? shown.out : null;
+    };
     // One section per file. Filtering whole sections (rather than redacting a path) is the only
     // way a tracked .env can be kept out of the report: the diff body is the secret.
     const rawSections = result.out.split(/(?=^diff --git )/m).filter((section) => section.length > 0);
@@ -265,7 +411,9 @@ export function generateDiffReport(
       // to the start of a line, so `+api_secret: |` and `+ENV API_KEY …` never matched and the
       // secret was written to reports/diff.md while the same bytes in parts/*.md were redacted.
       // Remove exactly one diff prefix, scan the logical file, then restore the same prefix.
-      const sourcePath = paths[0] ?? "reports/diff.md";
+      // Prefer the new name: a rename from .ts to .yaml must be scanned as YAML, not as the
+    // source-code file the old header names.
+    const sourcePath = paths[paths.length - 1] ?? "reports/diff.md";
       const diffLines = rawSection.split("\n");
       const diffPrefixes = diffLines.map((line) => (/^[+\- ]/.test(line) ? line[0] : ""));
       const logicalLines = diffLines.map((line, index) =>
@@ -279,12 +427,19 @@ export function generateDiffReport(
       const logicalRedactedLines = logicalRedacted.split("\n");
       // Redaction preserves physical line count (it only replaces spans), but if a future rule
       // ever changes it, fall back to scanning the raw section rather than misaligning prefixes.
-      const redactedSection =
+      const oldPath = paths.length > 1 ? (paths[0] as string) : sourcePath;
+      const redactedSection = maskHunkAgainstFullFile(
         logicalRedactedLines.length === diffLines.length
           ? logicalRedactedLines
               .map((line, index) => diffPrefixes[index] + line)
               .join("\n")
-          : scanAndRedactSecrets(rawSection, options.secretRules ?? [], sourcePath).redacted;
+          : scanAndRedactSecrets(rawSection, options.secretRules ?? [], sourcePath).redacted,
+        sourcePath,
+        oldPath,
+        cwd,
+        options.secretRules ?? [],
+        readOld
+      );
       const chunk = truncateToBytes(redactedSection, remaining);
       if (chunk.isTruncated) truncated = true;
       const fence = fenceForText(chunk.content, 3);

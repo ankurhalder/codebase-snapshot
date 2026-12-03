@@ -672,7 +672,7 @@ function applyTruncatedContent(
   if (
     noticeAt >= 0 &&
     priorGap !== undefined &&
-    priorGap.length === 1 &&
+    priorGap.length >= 1 &&
     priorGap[0] !== undefined
   ) {
     const headKept = lines

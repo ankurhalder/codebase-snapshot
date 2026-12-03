@@ -655,7 +655,7 @@ for the two install flags, and the init-and-setup flags list both commands.
 | `--watch` | flag | off | generate | Regenerate on every change until interrupted. Redaction and parsing are cached per file across runs in the same process, keyed on the content hash, so a one-file edit regenerates from that one file instead of from the whole repository. The cache is memory only and is dropped when the process exits. |
 | `--autopilot` | flag | off | generate | Set the project up without asking — config, `.gitignore`, npm scripts, devDependency, install — then generate. Never overwrites an existing config; refuses an empty directory (exit `1`); contradicts `--no-config` (exit `2`). |
 | `--no-install` | flag | off | setup, generate `--autopilot` | Skip the dependency install. Anywhere else it is a usage error, because it would change nothing. |
-| `--no-config` | flag | off | generate, validate, report, impact, guard, brief, explain, diff, mcp | Ignore every `snapshot.config.*` file and run on the built-in defaults. `diff` never loads a config anyway and accepts the flag for consistency; `mcp` uses it when a repository config cannot be read or should not be trusted. |
+| `--no-config` | flag | off | generate, validate, report, impact, guard, brief, explain, diff, health, mcp | Ignore every `snapshot.config.*` file and run on the built-in defaults. `diff` never loads a config anyway and accepts the flag for consistency; `mcp` uses it when a repository config cannot be read or should not be trusted. |
 | `--discovery <mode>` | enum | `auto` | generate, validate, explain, setup | How files are found: `auto` lists through git when git works and refuses when a `.git` directory cannot be listed; `git` requires git; `walk` scans the tree and reads `.gitignore` files directly. The escape hatch for a broken `.git`. |
 | `--preset <name>` | name | detected | init, setup | Force a preset instead of detecting one. |
 | `--include <globs>` | list | unset | init, setup | Allow-list recorded in the generated config. |
@@ -730,12 +730,13 @@ wrong and retrying it unchanged will fail the same way.
 - **stdout** carries the payload. With `--format json` it is pure JSON, safe to pipe into
   `jq` or `JSON.parse`.
 - **stderr** carries progress, the human summary, warnings and errors.
-- **In text mode the human result is on stderr, and stdout is empty** — for every command
-  except `skill`. `report`, `explain`, `diff`, `validate`, `describe`, `setup` and
-  `generate` print their answer and progress to stderr, so redirecting `command > file.txt`
-  writes an empty file in text mode; use `--format json` when you want the output on stdout.
-  `skill` without `--install` prints the skill to stdout so it can be redirected, and the
-  `--help` / `--version` print paths do the same. `mcp` uses stdout for the JSON-RPC protocol.
+- **In text mode the human result is on stderr, and stdout is empty** — for most commands.
+  `report`, `explain`, `diff`, `validate`, `describe`, `setup` and `generate` print their
+  answer and progress to stderr, so redirecting `command > file.txt` writes an empty file in
+  text mode; use `--format json` when you want the output on stdout. The exceptions are
+  `skill` without `--install` (the skill itself), `brief` (its Markdown review pack),
+  `impact` with `--tests-paths` or `--format markdown`, and the `--help` / `--version`
+  paths. `mcp` uses stdout for the JSON-RPC protocol.
 
 A failing invocation still writes one JSON document to stdout, so an agent never has to parse an
 empty string:

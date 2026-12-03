@@ -333,6 +333,15 @@ function summaryClaimAppears(
     const provider = value.slice("provider:".length);
     return provider.length > 0 && body.includes(provider);
   }
+  // `export = handler` is TypeScript's CommonJS export assignment; the parser records it as
+  // `default` because that is the effective export name, but the source never says "default".
+  if (
+    (field === "exports" || field === "reactComponents") &&
+    value === "default" &&
+    /\bexport\s*=/.test(body)
+  ) {
+    return true;
+  }
   if (field === "headings" && value.trimStart().startsWith("#")) {
     const collapsedBody = body.replace(/^([ \t]*#{1,6})[ \t]+/gm, "$1 ");
     const collapsedValue = value.replace(/^([ \t]*#{1,6})[ \t]+/, "$1 ");
@@ -470,6 +479,24 @@ function xmlPackBodies(text: string): Map<string, string> | null {
     bodies.set(decodeXmlAttribute(match[1]), content);
   }
   return bodies.size === 0 ? null : bodies;
+}
+
+/** Findings in a unified diff, scanned with each section's own file type. */
+function diffBodyFindings(text: string, rules: readonly SecretRule[]): number {
+  let findings = 0;
+  for (const section of text.split(/(?=^diff --git )/m)) {
+    if (!section.startsWith("diff --git ")) continue;
+    const paths = [...section.matchAll(/^(?:--- a\/|\+\+\+ b\/)(.+)$/gm)]
+      .map((match) => match[1].trim())
+      .filter((path) => path !== "/dev/null");
+    const sourcePath = paths[paths.length - 1] ?? "reports/diff.md";
+    const logical = section
+      .split("\n")
+      .map((line) => (/^[+\- ]/.test(line) ? line.slice(1) : line))
+      .join("\n");
+    findings += scanAndRedactSecrets(logical, rules, sourcePath).findings.length;
+  }
+  return findings;
 }
 
 /** The per-file bodies in `full-codebase.md`, read with the writer's adaptive fence. */
@@ -968,13 +995,8 @@ export function auditSnapshot(options: HealthOptions): HealthReport {
       file: "full-codebase.json",
       label: "JSON",
       paths: (text) => {
-        try {
-          const parsed = JSON.parse(text) as { files?: unknown };
-          if (!Array.isArray(parsed?.files)) return null;
-          return new Set(parsed.files.map((entry: { relativePath?: unknown }) => String(entry?.relativePath)));
-        } catch {
-          return null;
-        }
+        const bodies = jsonPackBodies(text);
+        return bodies === null ? null : new Set(bodies.keys());
       },
     },
     {
@@ -982,9 +1004,8 @@ export function auditSnapshot(options: HealthOptions): HealthReport {
       file: "full-codebase.xml",
       label: "XML",
       paths: (text) => {
-        const found = [...text.matchAll(/<file path="([^"]+)"/g)].map((match) => match[1]);
-        if (found.length === 0) return null;
-        return new Set(found.map((value) => value.replace(/&quot;/g, '"').replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&")));
+        const bodies = xmlPackBodies(text);
+        return bodies === null ? null : new Set(bodies.keys());
       },
     },
     {
@@ -992,9 +1013,11 @@ export function auditSnapshot(options: HealthOptions): HealthReport {
       file: "full-codebase.md",
       label: "markdown",
       paths: (text) => {
-        const found = [...text.matchAll(/^## File: (.+)$/gm)].map((match) => match[1].trim());
-        if (found.length === 0) return null;
-        return new Set(found);
+        // Fence-aware, for the same reason `markdownPackBodies` is: a file body may itself
+        // contain a line starting with `## File: `, and a raw global regex read that as another
+        // packed file and failed the snapshot that contained it.
+        const bodies = markdownPackBodies(text);
+        return bodies === null ? null : new Set(bodies.keys());
       },
     },
   ];
@@ -1248,12 +1271,16 @@ export function auditSnapshot(options: HealthOptions): HealthReport {
       replayProblems.push(file.relativePath + " line " + line + " is not the source line");
     }
     checks.push(
-      replayProblems.length === 0
-        ? check("fidelity.bodies", "Every full body replays from the source bytes", "critical", "pass",
-            replayed + " full body/bodies replayed byte-for-byte (redaction allowed); " +
-              unreplayable + " not replayable by design or because the file moved.")
-        : check("fidelity.bodies", "Every full body replays from the source bytes", "critical", "fail",
+      replayProblems.length > 0
+        ? check("fidelity.bodies", "Every full body replays from the source bytes", "critical", "fail",
             replayProblems.length + " body/bodies disagree with the source: " + sample(replayProblems))
+        : replayed === 0
+          ? check("fidelity.bodies", "Every full body replays from the source bytes", "critical", "skip",
+              "No full body could be replayed: every candidate was previewed, already redacted, or " +
+                "its source moved. The check verified nothing.")
+          : check("fidelity.bodies", "Every full body replays from the source bytes", "critical", "pass",
+              replayed + " full body/bodies replayed byte-for-byte (redaction allowed); " +
+                unreplayable + " not replayable by design or because the file moved.")
     );
   }
 
@@ -1418,6 +1445,40 @@ export function auditSnapshot(options: HealthOptions): HealthReport {
       if ((options.secretRules ?? []).length > 0) {
         findingCount += scanAndRedactSecrets(text, options.secretRules ?? [], relative).findings.length;
       }
+    } else if (/full-codebase\.md$/i.test(relative)) {
+      const bodies = markdownPackBodies(text);
+      findingCount =
+        bodies === null
+          ? scanAndRedactSecrets(text, rules, relative).findings.length
+          : [...bodies].reduce(
+              (total, [sourcePath, body]) =>
+                total + scanAndRedactSecrets(body, rules, sourcePath).findings.length,
+              0
+            );
+    } else if (/full-codebase\.xml$/i.test(relative)) {
+      const bodies = xmlPackBodies(text);
+      findingCount =
+        bodies === null
+          ? scanAndRedactSecrets(text, rules, relative).findings.length
+          : [...bodies].reduce(
+              (total, [sourcePath, body]) =>
+                total + scanAndRedactSecrets(body, rules, sourcePath).findings.length,
+              0
+            );
+    } else if (/full-codebase\.json$/i.test(relative)) {
+      const bodies = jsonPackBodies(text);
+      findingCount =
+        bodies === null
+          ? scanAndRedactSecrets(text, rules, relative).findings.length
+          : [...bodies].reduce(
+              (total, [sourcePath, body]) =>
+                total + scanAndRedactSecrets(body, rules, sourcePath).findings.length,
+              0
+            );
+    } else if (/reports[\\/]diff\.md$/i.test(relative)) {
+      // The diff's own header and notes are not source; each hunk is scanned under the file it
+      // describes, exactly as `parts/*.md` is scanned section by section.
+      findingCount = diffBodyFindings(text, rules);
     } else {
       findingCount = scanAndRedactSecrets(text, rules, relative).findings.length;
     }

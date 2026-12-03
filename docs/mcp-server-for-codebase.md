@@ -130,8 +130,8 @@ repository it serves.
 
 ## Security boundary
 
-- The server reads only the served root. --root can add directories explicitly; a path outside them
-  is refused.
+- The server reads only the directories it was started with. The `root` tool argument selects one
+  of them; a path outside them is refused. There is no CLI `--root` flag.
 - Sensitive paths are never readable through snapshot_read, even when they exist on disk.
 - A snapshot generated with --include-sensitive-files is refused by the MCP transport and by serve.
 - HTTP binds loopback by default, requires a bearer token for /api and generates one on first run.

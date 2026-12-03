@@ -22,6 +22,7 @@ import {
 import { detectLanguage } from "./scanner/language.js";
 import { readConfinedText } from "./security/confine.js";
 import { scanAndRedactSecrets } from "./security/redact.js";
+import { SUMMARY_MAX_SOURCE_BYTES } from "./ast/imports.js";
 import { escapeControls } from "./terminal.js";
 import type {
   Manifest,
@@ -29,6 +30,19 @@ import type {
   SkipRecord,
   TextEncoding,
 } from "./types.js";
+
+/** True for a directory whose canonical path stays inside the repository. */
+function safeDirectory(cwd: string, absolute: string): boolean {
+  try {
+    if (!fs.statSync(absolute).isDirectory()) return false;
+    const root = fs.realpathSync(cwd);
+    const real = fs.realpathSync(absolute);
+    const relative = path.relative(root, real);
+    return relative !== ".." && !relative.startsWith(".." + path.sep) && !path.isAbsolute(relative);
+  } catch {
+    return false;
+  }
+}
 
 /** True for a regular file whose canonical path stays inside the repository. */
 function safeRegularFile(cwd: string, absolute: string): boolean {
@@ -194,12 +208,15 @@ export function explainPath(config: ResolvedSnapshotConfig, target: string): Exp
 
   const absolute = path.join(config.cwd, relative);
   const stagedBlob = config.staged === true ? readStagedBlob(config.cwd, relative) : null;
+  const directoryExists = safeDirectory(config.cwd, absolute);
   const result: ExplainResult = {
     path: maskedPath,
     // `existsSync` follows a symlink, so an in-repo link to /etc/passwd answered "exists" for a
     // file the scanner refuses. `lstat` plus a canonical containment check keeps the answer about
     // a regular file the repository actually contains; a staged blob is the index's answer.
-    exists: stagedBlob !== null || safeRegularFile(config.cwd, absolute),
+    // A directory is a real path too: calling `src` missing because it is not a regular file
+    // was flatly false and contradicted the MCP schema's "directories are explained as a whole".
+    exists: stagedBlob !== null || safeRegularFile(config.cwd, absolute) || directoryExists,
     included: false,
   };
 
@@ -238,6 +255,18 @@ export function explainPath(config: ResolvedSnapshotConfig, target: string): Exp
     if (record) {
       result.reason = record.reason;
       result.detail = record.detail;
+    } else if (directoryExists) {
+      // A directory is not a `files[]` entry, so it is absent from both lists by construction.
+      // Report the directory as a whole, naming how many included files live below it.
+      const prefix = relative === "" ? "" : relative.replace(/\/+$/, "") + "/";
+      const descendants = collection.files.filter((path) => path.startsWith(prefix));
+      if (descendants.length > 0) {
+        result.included = true;
+        result.detail = `directory containing ${descendants.length} included file(s)`;
+      } else {
+        result.reason = "not-discovered";
+        result.detail = "directory contains no file the next snapshot would include";
+      }
     } else if (!result.exists) {
       result.reason = "missing";
       result.detail = "no such file or directory, relative to the configured cwd";
@@ -383,7 +412,11 @@ export function explainPath(config: ResolvedSnapshotConfig, target: string): Exp
     // run happened to record. Reading it from the manifest made `--large-file-bytes` a no-op and
     // reported a stale answer after the threshold changed.
     let inclusionMode: ExplainResult["inclusionMode"] = "full";
-    if (config.skeleton === true && isSkeletonizable(relative)) {
+    // The generator refuses to parse a body over this ceiling: the AST costs several times the
+    // file's own memory, and the file is emitted as a preview anyway. Explain must make the same
+    // decision or it reports `signatures` for a file the snapshot carries as `preview`.
+    const oversizeForSummary = Buffer.byteLength(text, "utf8") > SUMMARY_MAX_SOURCE_BYTES;
+    if (config.skeleton === true && isSkeletonizable(relative) && !oversizeForSummary) {
       const skeleton = skeletonizeTypeScript(text, relative);
       if (skeleton.collapsed > 0) inclusionMode = "signatures";
     }
@@ -391,6 +424,7 @@ export function explainPath(config: ResolvedSnapshotConfig, target: string): Exp
       inclusionMode === "full" &&
       config.stripComments === true &&
       isCommentStrippable(relative) &&
+      !oversizeForSummary &&
       stripComments(text, relative).removed > 0
     ) {
       inclusionMode = "comments-stripped";

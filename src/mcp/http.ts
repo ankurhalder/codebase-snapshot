@@ -190,6 +190,14 @@ export function createMcpHttpHandler(options: McpHttpHandlerOptions): McpHttpHan
     }
     return "";
   };
+  /** The JSON-RPC method of the first message in the body, when it has one. */
+  const messageMethod = (message: unknown): string => {
+    const items = Array.isArray(message) ? message : [message];
+    for (const item of items) {
+      if (isJsonObject(item) && typeof item.method === "string") return item.method;
+    }
+    return "";
+  };
   const toolCount = buildTools().length;
 
   const mcpSessions = new Map<string, { server: McpServer; lastSeen: number }>();
@@ -639,11 +647,32 @@ export function createMcpHttpHandler(options: McpHttpHandlerOptions): McpHttpHan
         // with a co-located legacy client would let that client's initialize overwrite the era
         // state, so a fresh dispatcher is the only state the request is entitled to.
         const hint = clientScopeHint(message);
-        const scope =
-          supplied !== ""
-            ? "session:" + supplied
-            : "anonymous:" + anonymousKey(request) + (hint === "" ? "" : "|" + hint);
-        server = createMcp(modernCancellationMap(scope));
+        const anonymous = "anonymous:" + anonymousKey(request);
+        let cancellations: Map<JsonRpcId, Set<() => void>>;
+        if (supplied !== "") {
+          cancellations = modernCancellationMap("session:" + supplied);
+        } else if (messageMethod(message) === "notifications/cancelled" && hint === "") {
+          // `clientInfo` is optional and an SDK may send it on the call but not on the separate
+          // cancellation POST. Merge every map for this address so the cancellation still reaches
+          // the call it names, without weakening the per-client split when both messages carry it.
+          cancellations = new Map();
+          for (const [scope, map] of modernCancellations) {
+            if (scope !== anonymous && !scope.startsWith(anonymous + "|")) continue;
+            for (const [id, pending] of map) {
+              let merged = cancellations.get(id);
+              if (merged === undefined) {
+                merged = new Set();
+                cancellations.set(id, merged);
+              }
+              for (const cancel of pending) merged.add(cancel);
+            }
+          }
+        } else {
+          cancellations = modernCancellationMap(
+            hint === "" ? anonymous : anonymous + "|" + hint
+          );
+        }
+        server = createMcp(cancellations);
       } else if (supplied !== "") {
         const now = Date.now();
         pruneSessions(now);

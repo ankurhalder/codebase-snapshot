@@ -853,8 +853,24 @@ function maskValueLine(line: string): string {
 /** `key:` or `key=`, optionally quoted, with the rest of the line after the separator. */
 const STRUCTURED_KEY =
   /^([ \t]*)(?:-[ \t]+)?["']?([A-Za-z0-9_$.-]{1,128})["']?[ \t]*([:=])[ \t]*(.*)$/;
-/** A YAML block scalar indicator: `|`, `>`, with optional chomping and indentation digits. */
-const BLOCK_SCALAR = /^[|>][+-]?\d*[ \t]*(?:#.*)?$/;
+/** A YAML block scalar indicator: `|` or `>`, chomping before or after the indent digit. */
+const BLOCK_SCALAR = /^[|>](?:[+-]\d*|\d[+-]?)?[ \t]*(?:#.*)?$/;
+/** One item in a YAML sequence, with its indentation and dash preserved. */
+const YAML_LIST_ITEM = /^([ \t]*-[ \t]+)(.*)$/;
+
+function isJsonFile(filePath: string | undefined): boolean {
+  return filePath !== undefined && /\.(?:json|jsonc|json5)$/i.test(filePath);
+}
+
+/** Masks every double-quoted JSON string in `line`, keeping the quotes and punctuation valid. */
+function maskJsonStrings(line: string): { text: string; changed: boolean } {
+  let changed = false;
+  const text = line.replace(/"(?:[^"\\]|\\.)*"/g, () => {
+    changed = true;
+    return `"${REDACTION_MARKER}"`;
+  });
+  return { text, changed };
+}
 
 /**
  * Masks a YAML block scalar body and a value written on the line after its key.
@@ -881,6 +897,9 @@ function redactStructuredValues(
     if (!CREDENTIAL_KEY_TAIL.test(key)) continue;
     const baseIndent = (match[1] ?? "").length;
     const rest = (match[4] ?? "").trim();
+    // A YAML comment after the key is not a value. Treating `db_password: # prod` as "value on
+    // this line" skipped the indented secret below it entirely.
+    const restIsComment = rest.startsWith("#");
 
     if (BLOCK_SCALAR.test(rest)) {
       let cursor = index + 2;
@@ -901,7 +920,58 @@ function redactStructuredValues(
       continue;
     }
 
-    if (rest !== "") continue;
+    // A JSON array under a credential key. `"client_secret": [` puts the values on later lines,
+    // where the per-line rules have no key to anchor on.
+    if (isJsonFile(filePath) && rest.startsWith("[") && !rest.startsWith(REDACTION_MARKER)) {
+      let cursor = index;
+      let masked = false;
+      let depth = 0;
+      do {
+        const body = segments[cursor] ?? "";
+        const start = cursor === index ? body.length - (match[4] ?? "").length : 0;
+        const head = body.slice(0, start);
+        const tail = body.slice(start);
+        const maskedTail = maskJsonStrings(tail);
+        if (maskedTail.changed) {
+          masked = true;
+          segments[cursor] = head + maskedTail.text;
+        }
+        depth += (tail.match(/\[/g)?.length ?? 0) - (tail.match(/\]/g)?.length ?? 0);
+        cursor += 2;
+      } while (cursor < segments.length && depth > 0);
+      if (masked) recordFinding(index / 2 + 1, ["credential-array-value"]);
+      continue;
+    }
+
+    // A quoted credential key with an unquoted value, or a value the per-line rule could only
+    // partly mask (`pa&ss` left `&ss`). The structured pass sees the whole line, so it can replace
+    // the scalar without needing the key beside it.
+    const quotedKey = /^["']/.test(line.slice((match[1] ?? "").length));
+    // Keep a trailing `# comment` out of the masked span; it is prose, not the credential.
+    const commentAt = rest.search(/[ \t]#/);
+    const valueText = commentAt >= 0 ? rest.slice(0, commentAt) : rest;
+    const valueSuffix = commentAt >= 0 ? rest.slice(commentAt) : "";
+    const markerOnly =
+      valueText === REDACTION_MARKER ||
+      valueText === `"${REDACTION_MARKER}"` ||
+      valueText.replace(REDACTION_MARKER, "").trim() === "";
+    if (
+      valueText !== "" &&
+      !restIsComment &&
+      !/^["'`]/.test(valueText) &&
+      (quotedKey || valueText.includes("&") || valueText.startsWith(REDACTION_MARKER))
+    ) {
+      if (markerOnly) continue;
+      const prefix = line.slice(0, line.length - rest.length);
+      segments[index] =
+        prefix +
+        (isJsonFile(filePath) ? `"${REDACTION_MARKER}"` : REDACTION_MARKER) +
+        valueSuffix;
+      recordFinding(index / 2 + 1, ["credential-scalar-value"]);
+      continue;
+    }
+
+    if (rest !== "" && !restIsComment) continue;
     let cursor = index + 2;
     while (cursor < segments.length && (segments[cursor] ?? "").trim() === "") cursor += 2;
     const firstValue = segments[cursor];
@@ -912,7 +982,30 @@ function redactStructuredValues(
     // happens to be indented. Masking the whole block destroyed `.gitguardian.yaml`: its
     // `ignored_paths:` key and every path under it became markers because the parent key was
     // named `secret`. Nested credential keys are still masked by the per-line rules.
-    if (STRUCTURED_KEY.test(firstValue) || /^[ \t]*-[ \t]/.test(firstValue)) continue;
+    if (STRUCTURED_KEY.test(firstValue) && !YAML_LIST_ITEM.test(firstValue)) continue;
+    // A YAML sequence of strings is a list of credentials (key rotation stores them this way).
+    // Mask each scalar item; a nested mapping item is left to the per-line rules.
+    if (YAML_LIST_ITEM.test(firstValue)) {
+      let masked = false;
+      while (cursor < segments.length) {
+        const body = segments[cursor] ?? "";
+        if (body.trim() === "") {
+          cursor += 2;
+          continue;
+        }
+        const item = YAML_LIST_ITEM.exec(body);
+        const indent = (/^[ \t]*/.exec(body)?.[0] ?? "").length;
+        if (indent < valueIndent || item === null) break;
+        const content = (item[2] ?? "").trim();
+        if (content !== "" && !/^[A-Za-z0-9_$.-]+:/.test(content)) {
+          if (!isMarkerLine(content)) masked = true;
+          segments[cursor] = (item[1] ?? "") + REDACTION_MARKER;
+        }
+        cursor += 2;
+      }
+      if (masked) recordFinding(index / 2 + 1, ["credential-list-value"]);
+      continue;
+    }
     let masked = false;
     while (cursor < segments.length) {
       const body = segments[cursor] ?? "";
@@ -957,11 +1050,13 @@ function endsWithDockerContinuation(line: string): boolean {
 
 /** A value that is a marker, a placeholder, or wholly a runtime reference. */
 function isBenignDockerValue(value: string): boolean {
+  // A *whole-value* runtime reference survives; a value that merely starts with `$` is a
+  // fallback or an interpolation beside a literal (`${PREFIX}secret`) and must be masked.
   return (
     value === "" ||
     isMarkerLine(value) ||
     isPlaceholderValue(value) ||
-    /^\$[({A-Za-z_]/.test(value)
+    isShellReference(value)
   );
 }
 
@@ -1028,8 +1123,17 @@ function firstSpaceSeparatedSecret(
     const match = /^([ \t]*)([A-Za-z_][A-Za-z0-9_]*)([ \t]+)(\S.*)$/.exec(body);
     if (match === null) continue;
     if (!CREDENTIAL_KEY_TAIL.test(match[2] ?? "")) continue;
-    const value = (match[4] ?? "").replace(/\\[ \t]*$/, "").trim();
-    if (isBenignDockerValue(value)) continue;
+    const first = (match[4] ?? "").replace(/\\[ \t]*$/, "").trim();
+    const parts: string[] = [];
+    if (first !== "") parts.push(first);
+    // `API_KEY \` puts the value on the next physical line. The previous check treated the
+    // lone backslash as an empty value and skipped the whole instruction.
+    if (first === "" && !endsWithDockerContinuation(body)) continue;
+    for (let next = at + 2; next <= end; next += 2) {
+      const part = (segments[next] ?? "").replace(/\\[ \t]*$/, "").trim();
+      if (part !== "") parts.push(part);
+    }
+    if (parts.length === 0 || parts.every(isBenignDockerValue)) continue;
     return {
       at,
       valueStart:
@@ -1067,10 +1171,9 @@ function redactDockerfileEnv(
       } else {
         const spaced = firstSpaceSeparatedSecret(segments, index + 2, end);
         if (spaced !== null) {
-          const body = segments[spaced.at] ?? "";
-          const keep = endsWithDockerContinuation(body);
-          segments[spaced.at] =
-            body.slice(0, spaced.valueStart) + REDACTION_MARKER + (keep ? " \\" : "");
+          // The value can continue for several physical lines; mask every one of them, not only
+          // the line that carries the key.
+          maskDockerAssignment(segments, index, end, spaced);
           recordFinding(spaced.at / 2 + 1, ["dockerfile-env-secret"]);
         }
       }
@@ -1122,13 +1225,7 @@ function redactDockerfileEnv(
     // A marker from a previous pass, a placeholder, or a whole-value variable reference is not
     // a literal secret. Checking the combined continuation value keeps $RUNTIME_SECRET and
     // replace-me-with-real-key readable while masking the actual literal beside them.
-    if (
-      markerOnly ||
-      isPlaceholderValue(combined) ||
-      /^\$[({A-Za-z_]/.test(combined)
-    ) {
-      continue;
-    }
+    if (markerOnly || isBenignDockerValue(combined)) continue;
     const separator = match[5] ?? "";
     // `ENV KEY=value` and `ARG KEY=value` are the modern spelling. The generic rules skipped a
     // value containing `<` or `|`, which is a valid Docker value and a valid password.

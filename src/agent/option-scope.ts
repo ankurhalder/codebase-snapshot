@@ -138,7 +138,7 @@ export const COMMAND_OPTION_SCOPE: Record<CommandName, readonly string[]> = {
   ],
   // The health audit resolves the config only to find the output directory; --strict decides the
   // exit code, and every other setting would be a promise the command does not keep.
-  health: ["cwd", "out-dir", "format", "strict", "all-members", "deep", "mode", "no-update-check", "help", "version"],
+  health: ["cwd", "out-dir", "format", "strict", "all-members", "deep", "no-config", "mode", "no-update-check", "help", "version"],
   // `impact` reads the existing manifest and the working tree. It deliberately takes no
   // generation settings: accepting one would imply the report regenerated or re-scoped the
   // snapshot, which it never does.

@@ -75,11 +75,10 @@ function routeGap(entry: ImpactRoute): GuardGap {
  * and affected routes. It never repeats a file the change already touched.
  */
 export function buildGuardReport(impact: ImpactReport): GuardReport {
-  const rawChanged = impact.changed
-    .filter((entry) => entry.deleted !== true)
-    .map((entry) => entry.path);
-  const changedSet = new Set(rawChanged);
-  const changed = rawChanged.map(safePath);
+  // A deleted file is part of the change set. Filtering deletions out here made the guard
+  // report the deleted route as an untouched gap and a delete-only change as `changed: []`.
+  const changedSet = new Set(impact.changed.map((entry) => entry.path));
+  const changed = impact.changed.map((entry) => safePath(entry.path));
 
   const consumers = impact.affected.filter((entry) => !changedSet.has(entry.path));
   const tests = impact.tests.filter((entry) => !changedSet.has(entry.path));

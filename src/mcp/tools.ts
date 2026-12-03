@@ -1,6 +1,6 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import type { auditSnapshot } from "../auditor/health.js";
 import { renderExplainText } from "../explain.js";
 import type { ExplainResult } from "../explain.js";
@@ -119,6 +119,14 @@ function workspaceOverrides(args: JsonObject): WorkspaceOverrides {
     removeEmptyLines: args.removeEmptyLines,
     pack: args.pack,
   };
+}
+
+/** Wires a tool's cancellation hook to the worker that should stop with it. */
+function cancellationSignal(context: { onCancel?: (cancel: () => void) => void }): AbortSignal | undefined {
+  if (context.onCancel === undefined) return undefined;
+  const controller = new AbortController();
+  context.onCancel(() => controller.abort());
+  return controller.signal;
 }
 
 function failure(message: string): ToolOutcome {
@@ -269,22 +277,104 @@ function partTooLargeFor(workspace: Workspace, entry: FileEntry): boolean {
   }
 }
 
-function bodyFor(workspace: Workspace, index: LoadedIndex, entry: FileEntry): string | null {
+type PartSectionsCache = Map<string, ReturnType<typeof parsePartSections> | null>;
+
+/** One parse per part per loaded index, so a loop cannot re-read the same 300 KB part 100 times. */
+const partCaches = new WeakMap<LoadedIndex, PartSectionsCache>();
+
+function sha256Of(bytes: Buffer): string {
+  return createHash("sha256").update(bytes).digest("hex");
+}
+
+/** Marks the answer partial when the persisted part cannot be trusted. */
+function noteUnverifiedPart(index: LoadedIndex, detail: string): void {
+  index.trust.coverage = "partial";
+  index.trust.reasons = [...new Set([...index.trust.reasons, detail])];
+}
+
+/** Reads the live file when a part is missing, oversized, or fails its recorded digest. */
+function liveBody(index: LoadedIndex, entry: FileEntry): string | null {
+  return index.live?.readRedactedFile(entry.relativePath)?.text ?? null;
+}
+
+function bodyFor(
+  workspace: Workspace,
+  index: LoadedIndex,
+  entry: FileEntry,
+  cache?: PartSectionsCache
+): string | null {
   if (index.live !== null && index.trust.indexSource !== "snapshot") {
     // When the live tree is authoritative, a null means the file no longer has readable bytes.
     // Falling through would answer from the previous run's part and present stale content as live.
     return index.live.readRedactedFile(entry.relativePath)?.text ?? null;
   }
   const partPath = partPathFor(workspace, entry.part);
-  if (partPath === null) return null;
-  try {
-    if (fs.statSync(partPath).size > MAX_PART_READ_BYTES) return null;
-    const sections = parsePartSections(fs.readFileSync(partPath, "utf8"));
-    const section = findSection(sections, entry.relativePath);
-    return section === null ? null : section.body;
-  } catch {
+  if (partPath === null) {
+    // The recorded part is gone (or is not a regular file). If a live index exists, answer from
+    // the tree and say the snapshot was incomplete; with `live: false`, refuse rather than guess.
+    if (index.live !== null) {
+      noteUnverifiedPart(index, entry.part + " is missing; live bytes used");
+      return liveBody(index, entry);
+    }
     return null;
   }
+  const store =
+    cache ??
+    partCaches.get(index) ??
+    (() => {
+      const created: PartSectionsCache = new Map();
+      partCaches.set(index, created);
+      return created;
+    })();
+  let sections = store.get(entry.part);
+  if (sections === undefined) {
+    try {
+      if (fs.statSync(partPath).size > MAX_PART_READ_BYTES) {
+        // The cap is a memory bound, not a damaged part: over it the answer is "unavailable",
+        // and the tool names the cap. Reading the live file here would defeat the bound.
+        store.set(entry.part, null);
+        return null;
+      }
+      const bytes = fs.readFileSync(partPath);
+      const recorded = index.manifest.parts.find((part) => part.filename === entry.part);
+      if (
+        recorded === undefined ||
+        bytes.length !== recorded.byteSize ||
+        sha256Of(bytes) !== recorded.sha256
+      ) {
+        // A manifest that names a part whose bytes no longer match it is evidence of tampering or
+        // a partial copy, not evidence of the file's content. Never serve those bytes as current.
+        store.set(entry.part, null);
+        noteUnverifiedPart(
+          index,
+          entry.part + " does not match its recorded digest; live bytes used"
+        );
+        return liveBody(index, entry);
+      }
+      sections = parsePartSections(bytes.toString("utf8"));
+      store.set(entry.part, sections);
+    } catch {
+      store.set(entry.part, null);
+      noteUnverifiedPart(index, entry.part + " could not be read; live bytes used");
+      return liveBody(index, entry);
+    }
+  }
+  if (sections === null) return liveBody(index, entry);
+  const section = findSection(sections, entry.relativePath);
+  if (section === null) {
+    noteUnverifiedPart(index, entry.relativePath + " is absent from " + entry.part + "; live bytes used");
+    return liveBody(index, entry);
+  }
+  return section.body;
+}
+
+/** Prefixes every line with its 1-based source line number, as docs/answer.md promises. */
+function numberWindow(text: string): string {
+  if (text.length === 0) return text;
+  return text
+    .split("\n")
+    .map((line, index) => index + 1 + ": " + line)
+    .join("\n");
 }
 
 type ToolSpec = Omit<McpTool, "cost">;
@@ -465,14 +555,17 @@ const impactTool: ToolSpec = {
             return body === null ? null : { relativePath: entry.relativePath, content: body };
           })
           .filter((entry): entry is { relativePath: string; content: string } => entry !== null);
-        const workerResult = await analysisInWorker({
-          task: "ts-batch-refs",
-          options: {
-            root: workspace.root,
-            files,
-            targets,
+        const workerResult = await analysisInWorker(
+          {
+            task: "ts-batch-refs",
+            options: {
+              root: workspace.root,
+              files,
+              targets,
+            },
           },
-        });
+          cancellationSignal(context)
+        );
         if (!workerResult.ok) return failure(workerResult.message);
         const result = workerResult.result as MultiSymbolReferencesResult;
         const references: SymbolReference[] = [];
@@ -647,7 +740,15 @@ const contextTool: ToolSpec = {
       };
     }
     const omitted: Array<{ path: string; reason: string }> = [...preOmitted];
-    const blocks: Array<{ path: string; tokens: number; why: string }> = [];
+    const blocks: Array<{
+      path: string;
+      tokens: number;
+      why: string;
+      fromLine: number;
+      returnedLines: number;
+      totalLines: number;
+      truncated: boolean;
+    }> = [];
     const sections: string[] = [];
     let used = 0;
     for (const [relativePath, why] of targets.entries()) {
@@ -670,8 +771,9 @@ const contextTool: ToolSpec = {
         });
         continue;
       }
-      const window = windowText(body, 1, linesPerFile);
-      let text = capResultText(window.text).text;
+      let window = windowText(body, 1, linesPerFile);
+      let capped = capResultText(numberWindow(window.text));
+      let text = capped.text;
       let tokens = Math.max(1, estimateTokens(text));
       if (used + tokens > budget) {
         const keep = Math.max(4, Math.floor(((budget - used) / tokens) * linesPerFile));
@@ -679,17 +781,31 @@ const contextTool: ToolSpec = {
           omitted.push({ path: relativePath, reason: "budget" });
           continue;
         }
-        const smaller = windowText(body, 1, keep);
-        text = capResultText(smaller.text).text;
+        window = windowText(body, 1, keep);
+        capped = capResultText(numberWindow(window.text));
+        text = capped.text;
         tokens = Math.max(1, estimateTokens(text));
         if (used + tokens > budget || text.length === 0) {
           omitted.push({ path: relativePath, reason: "budget" });
           continue;
         }
       }
-      sections.push("### " + relativePath + " (" + entry.part + ", " + linesPerFile + " line window)");
+      const returnedLines = text.length === 0 ? 0 : text.split("\n").length;
+      const truncated = window.truncated || capped.clipped;
+      sections.push(
+        "### " + relativePath + " (" + entry.part + ", lines 1–" + returnedLines +
+          " of " + window.totalLines + (truncated ? "; more remains" : "") + ")"
+      );
       sections.push(text);
-      blocks.push({ path: relativePath, tokens, why });
+      blocks.push({
+        path: relativePath,
+        tokens,
+        why,
+        fromLine: 1,
+        returnedLines,
+        totalLines: window.totalLines,
+        truncated,
+      });
       used += tokens;
     }
     const notes = omitted.length === 0 ? [] : ["Not returned: " + omitted.map((entry) => entry.path + " (" + entry.reason + ")").join(", ") + "."];
@@ -957,15 +1073,18 @@ const locateTool: ToolSpec = {
               : entry.detail === rawQuery)
         );
         const target = exact?.path;
-        const workerResult = await analysisInWorker({
-          task: "ts-refs",
-          options: {
-            root: workspace.root,
-            files,
-            symbolName: rawQuery,
-            ...(target === undefined ? {} : { targetPath: target }),
+        const workerResult = await analysisInWorker(
+          {
+            task: "ts-refs",
+            options: {
+              root: workspace.root,
+              files,
+              symbolName: rawQuery,
+              ...(target === undefined ? {} : { targetPath: target }),
+            },
           },
-        });
+          cancellationSignal(context)
+        );
         if (!workerResult.ok) return failure(workerResult.message);
         const result = workerResult.result as {
           references: SymbolReference[];
@@ -1213,21 +1332,24 @@ const validateTool: ToolSpec = {
       };
     }
     if (mode === "audit") {
-      const analysis = await analysisInWorker({
-        task: "health",
-        options: {
-          snapshotDir: path.resolve(workspace.root, workspace.config.outDir),
-          repoDir: workspace.root,
-          // Only the project's own rules: `auditSnapshot` adds the built-in set itself for the
-          // section scan. Passing all 32 here re-scans every raw part under its Markdown path,
-          // where an unquoted TypeScript expression looks like an unmasked credential.
-          ...((workspace.config.customSecretRules ?? []).length === 0
-            ? {}
-            : { secretRules: workspace.config.customSecretRules }),
-          deep: args.deep === true,
-          ...(typeof args.maxScanBytes === "number" ? { maxScanBytes: args.maxScanBytes } : {}),
+      const analysis = await analysisInWorker(
+        {
+          task: "health",
+          options: {
+            snapshotDir: path.resolve(workspace.root, workspace.config.outDir),
+            repoDir: workspace.root,
+            // Only the project's own rules: `auditSnapshot` adds the built-in set itself for the
+            // section scan. Passing all 32 here re-scans every raw part under its Markdown path,
+            // where an unquoted TypeScript expression looks like an unmasked credential.
+            ...((workspace.config.customSecretRules ?? []).length === 0
+              ? {}
+              : { secretRules: workspace.config.customSecretRules }),
+            deep: args.deep === true,
+            ...(typeof args.maxScanBytes === "number" ? { maxScanBytes: args.maxScanBytes } : {}),
+          },
         },
-      });
+        cancellationSignal(context)
+      );
       if (!analysis.ok) return failure(analysis.message);
       const report = analysis.result as ReturnType<typeof auditSnapshot>;
       const failed = report.checks.filter((check) => check.status === "fail");
@@ -1247,12 +1369,15 @@ const validateTool: ToolSpec = {
         } as unknown as JsonObject,
       };
     }
-    const analysis = await analysisInWorker({
-      task: "validate-workspace",
-      root: workspace.root,
-      sourceConfig: workspace.sourceConfig,
-      cliOptions: workspace.cliOptions,
-    });
+    const analysis = await analysisInWorker(
+      {
+        task: "validate-workspace",
+        root: workspace.root,
+        sourceConfig: workspace.sourceConfig,
+        cliOptions: workspace.cliOptions,
+      },
+      cancellationSignal(context)
+    );
     if (!analysis.ok) return failure(analysis.message);
     const result = analysis.result as ValidationResult;
     const lines = [result.valid ? "The snapshot matches the repository." : "The snapshot is out of date."];
@@ -1314,13 +1439,16 @@ const explainTool: ToolSpec = {
     if (typeof args.path !== "string") return failure('"path" must be a string.');
     const relativePath = toRelativePath(workspace.root, args.path);
     if (relativePath === null) return failure('"' + args.path + '" is outside ' + workspace.root + ".");
-    const analysis = await analysisInWorker({
-      task: "explain",
-      root: workspace.root,
-      sourceConfig: workspace.sourceConfig,
-      cliOptions: workspace.cliOptions,
-      path: relativePath,
-    });
+    const analysis = await analysisInWorker(
+      {
+        task: "explain",
+        root: workspace.root,
+        sourceConfig: workspace.sourceConfig,
+        cliOptions: workspace.cliOptions,
+        path: relativePath,
+      },
+      cancellationSignal(context)
+    );
     if (!analysis.ok) return failure(analysis.message);
     const result = analysis.result as ExplainResult;
     return {

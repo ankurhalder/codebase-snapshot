@@ -99,7 +99,10 @@ export type AnalysisResult =
   | { ok: true; result: unknown }
   | { ok: false; message: string };
 
-export function analysisInWorker(request: AnalysisTask): Promise<AnalysisResult> {
+export function analysisInWorker(
+  request: AnalysisTask,
+  signal?: AbortSignal
+): Promise<AnalysisResult> {
   return new Promise<AnalysisResult>((resolve) => {
     let settled = false;
     let worker: Worker | null = null;
@@ -107,13 +110,22 @@ export function analysisInWorker(request: AnalysisTask): Promise<AnalysisResult>
       finish({ ok: false, message: "The analysis worker exceeded its two-minute timeout." });
     }, 120_000);
     timer.unref();
+    const onAbort = (): void => {
+      finish({ ok: false, message: "The analysis was cancelled." });
+    };
     const finish = (result: AnalysisResult): void => {
       if (settled) return;
       settled = true;
       clearTimeout(timer);
+      signal?.removeEventListener("abort", onAbort);
       const terminated = worker === null ? Promise.resolve(undefined) : worker.terminate();
       void terminated.catch(() => undefined).then(() => resolve(result));
     };
+    if (signal?.aborted === true) {
+      finish({ ok: false, message: "The analysis was cancelled." });
+      return;
+    }
+    signal?.addEventListener("abort", onAbort, { once: true });
 
     const isCjs = typeof __dirname !== "undefined";
     const directory = isCjs ? __dirname : path.dirname(fileURLToPath(import.meta.url));

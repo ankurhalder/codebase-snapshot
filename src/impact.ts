@@ -167,7 +167,20 @@ export function resolveImpactChanges(cwd: string, request: ImpactChangeRequest):
 }
 
 function isTestPath(filePath: string): boolean {
-  return /\.(test|spec)\.[a-z0-9]+$/i.test(filePath);
+  const base = filePath.slice(filePath.lastIndexOf("/") + 1);
+  return (
+    // Jest/Vitest/Mocha and their Ruby equivalents.
+    /\.(?:test|spec)\.[a-z0-9]+$/i.test(base) ||
+    // Python: test_auth.py, auth_test.py, auth_tests.py.
+    /^test_.*\.py$/i.test(base) ||
+    /_tests?\.py$/i.test(base) ||
+    // Go and Rust put the suffix before the extension.
+    /_test\.(?:go|rs|exs?)$/i.test(base) ||
+    // Ruby spec files.
+    /_spec\.rb$/i.test(base) ||
+    // JUnit/NUnit/XCTest/PHPUnit class names.
+    /(?:Test|Tests)\.(?:java|kt|cs|swift|php)$/.test(base)
+  );
 }
 
 function isTestSupportPath(filePath: string): boolean {
@@ -661,9 +674,14 @@ export function computeImpact(input: ImpactInput): ImpactReport {
         !(previous.size === merged.size && [...merged].every((name) => previous.has(name)));
       if (widened) {
         visitedSymbols.set(edge.from, merged);
-        // A type-only edge stops here. The dependent's types may need attention, but nothing
-        // downstream can break at runtime because this file imported no runtime value.
-        if (match.kind !== "type-only") {
+        // A type-only edge stops here: the dependent's types may need attention, but nothing
+        // downstream can break at runtime because this file imported no runtime value. The one
+        // exception is a pure re-export barrel — it has no runtime body of its own, and stopping
+        // there hid every consumer behind a standard `export type { Foo } from "./types"`.
+        if (
+          match.kind !== "type-only" ||
+          (fromSummary !== null && isPureBarrel(fromSummary, fromFile))
+        ) {
           queue.push({ path: edge.from, symbols: merged, distance: current.distance + 1 });
         }
       }

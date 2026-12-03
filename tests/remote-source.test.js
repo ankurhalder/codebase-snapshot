@@ -24,6 +24,13 @@ test("a repository URL becomes host, owner, repo and ref", () => {
   assert.equal(parsed.source.url, "https://github.com/owner/repo");
 });
 
+test("IPv4-embedded and local-use NAT64 IPv6 addresses are private", () => {
+  assert.equal(isPrivateHost("0:0:0:0:0:ffff:127.0.0.1"), true);
+  assert.equal(isPrivateHost("::ffff:127.0.0.1"), true);
+  assert.equal(isPrivateHost("64:ff9b:1::8.8.8.8"), true);
+  assert.equal(isPrivateHost("64:ff9b::8.8.8.8"), false);
+});
+
 test("non-https, credentials, and short paths are refused", () => {
   assert.equal(parseRemoteSource("http://github.com/o/r").ok, false);
   assert.match(parseRemoteSource("http://github.com/o/r").message, /https/);

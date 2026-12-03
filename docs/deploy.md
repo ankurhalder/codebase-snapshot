@@ -37,12 +37,18 @@ services:
     security_opt: ["no-new-privileges:true"]
 ```
 
-The page generates **into the container**, which is ephemeral. Mount a volume and paste that path
-into the page if the snapshot needs to outlive the container:
+The page generates **into the container**, which is ephemeral. Mount a volume, point the server's
+root at it with `SNAPSHOT_CWD`, and paste that path into the page if the snapshot needs to outlive
+the container:
 
 ```yaml
     volumes: ["snapshot-data:/data"]
+    environment:
+      SNAPSHOT_CWD: /data
 ```
+
+The entrypoint passes `SNAPSHOT_CWD` to `serve --cwd`, so `/data` is inside the served root. Without
+it, `serve` starts in `/app` and correctly refuses `/data` with HTTP 403.
 
 ### What the image is not
 

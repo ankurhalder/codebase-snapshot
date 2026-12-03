@@ -78,8 +78,9 @@ adds a warning that the selective run may be incomplete; run the full suite too.
 ## Output
 
 `--format json` is the stable contract and writes one JSON document to stdout. Text goes to stderr,
-as every human-facing command does. `--format markdown` writes a PR-ready report to stdout;
-`--format pr-comment` is accepted by `brief`, which is the page-oriented command.
+as every human-facing command does. `--format markdown` writes a PR-ready report to stdout.
+`--format pr-comment` is accepted here and by `brief`: `impact` renders the same Markdown
+report, while `brief` writes the page-oriented PR comment.
 
 Exit `0` when the report was produced, `1` when the live index cannot be built or an explicit
 `--no-live` manifest is missing, and `2` for a usage error.
