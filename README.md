@@ -213,7 +213,7 @@ labelled `ast`, `structural` or `heuristic`.
 | `health` | Audit a snapshot's integrity and secrets; `--deep` replays every body. |
 | `serve` | Browser UI and the MCP endpoint on loopback. |
 | `impact --diff <ref>` | Changed files, symbol-pruned callers, routes and candidate tests from the live index. |
-| `guard` | What the change reaches that the diff does not; `--hook` stays fail-open. |
+| `guard` | What the change reaches that the diff does not: consumers, tests, routes and undocumented public symbols; `--hook` stays fail-open. |
 | `brief` | One redacted review pack for a question, a diff or changed paths. |
 | `init` | Interactive (or `--yes`) setup that writes a self-documenting config. |
 | `explain <path>` | Why one path is included, which part it lands in, or why it was skipped. |
@@ -238,7 +238,7 @@ Everything an agent needs is available as data, and the tool can install its own
 ```bash
 npx codebase-snapshot describe --format json   # contract: workflow, options, exit codes
 npx codebase-snapshot skill --install          # into .agents, .claude and .cursor
-npx -y codebase-snapshot@0.22.1 mcp             # or serve it over MCP
+npx -y codebase-snapshot@0.22.2 mcp             # or serve it over MCP
 ```
 
 An agent told only "use `npx codebase-snapshot`" can read the contract, follow its ordered
@@ -321,7 +321,7 @@ others.
 | [AI agents](https://github.com/ankurhalder/codebase-snapshot/blob/main/docs/agent.md) | The contract, the skill, what an agent should avoid |
 | [MCP server](https://github.com/ankurhalder/codebase-snapshot/blob/main/docs/mcp.md) | 7 tools, resources, both protocol eras, modern HTTP conformance |
 | [MCP tools](https://github.com/ankurhalder/codebase-snapshot/blob/main/docs/tools.md) | Every tool schema and an example call |
-| [snapshot_context](https://github.com/ankurhalder/codebase-snapshot/blob/main/docs/answer.md) | One question, cited line windows, a hard token budget |
+| [snapshot_context](https://github.com/ankurhalder/codebase-snapshot/blob/main/docs/answer.md) | One question, declaration spans or ranges, a hard token budget, hidden-text filtering and a verifiable receipt |
 | [Glossary](https://github.com/ankurhalder/codebase-snapshot/blob/main/docs/glossary.md) | Codebase snapshot, token budget, manifest, drift, MCP and agent experience |
 | [FAQ](https://github.com/ankurhalder/codebase-snapshot/blob/main/docs/faq.md) | Direct answers about MCP, tokens, secrets, CI and comparisons |
 | [All documentation](https://github.com/ankurhalder/codebase-snapshot/blob/main/docs/contents.md) | Every page, grouped by the job you are doing |

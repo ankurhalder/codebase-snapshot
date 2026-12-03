@@ -12,6 +12,7 @@ import {
 } from "./impact.js";
 import type { ImpactReport } from "./impact.js";
 import { buildGuardReport, parseGuardHookInput, renderGuardHook, renderGuardText } from "./guard.js";
+import { findDocumentationGaps } from "./documentation.js";
 import type { GuardClient } from "./guard.js";
 import { buildLiveIndex } from "./live-index.js";
 import { buildBrief, briefFromPaths } from "./brief.js";
@@ -2289,7 +2290,12 @@ async function runGuardCommand(
       ...(invocation.depth === undefined ? {} : { depth: invocation.depth }),
       ...(invocation.maxResults === undefined ? {} : { maxResults: invocation.maxResults }),
     });
-    const report = buildGuardReport(impact);
+    const documentation = findDocumentationGaps(
+      manifest,
+      resolved.cwd,
+      new Set(impact.changed.map((entry) => entry.path))
+    );
+    const report = buildGuardReport(impact, documentation);
     if (client !== undefined) {
       process.stdout.write(renderGuardHook(report, client, event, invocation.maxChars ?? 1200) + "\n");
       return 0;

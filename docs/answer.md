@@ -1,9 +1,10 @@
 # One question, one bounded context
 
 An agent usually has one question and one budget, not a browsing session. `snapshot_context` is
-the one-call answer: give it a question, files or symbols, and it returns the smallest redacted,
-line-numbered context that fits the token ceiling. Every planned file that did not fit is named in
-`omitted[]`, and the response carries the same `trust` envelope as every other read-only tool.
+the one-call answer: give it a question, files, symbols or explicit line ranges, and it returns the
+smallest redacted, line-numbered context that fits the token ceiling. Every planned file that did
+not fit is named in `omitted[]`, hidden instructions are removed, and the response carries the same
+`trust` envelope as every other read-only tool plus a verifiable context receipt.
 
 ```json
 {
@@ -16,9 +17,10 @@ line-numbered context that fits the token ceiling. Every planned file that did n
 ```
 
 `planOnly: true` returns the ranked reading plan without bodies. Use it when you want to choose
-what to open yourself; use the default when you want the context in one call. With `files` and
-`symbols`, the planner is skipped and those targets are assembled directly, still under the same
-budget and with the same omission list.
+what to open yourself; use the default when you want the context in one call. With `files`,
+`symbols` and `ranges`, the planner is skipped and those targets are assembled directly, still
+under the same budget and with the same omission list. A symbol target starts at its declaration
+span, not line 1; a range target is numbered from the requested start line.
 
 The live index is used by default, so uncommitted edits and new files are visible without running
 generate. live: false requires the persisted snapshot.
@@ -55,12 +57,17 @@ The structured response contains:
 | :-- | :-- |
 | budgetTokens | The ceiling the caller asked for. |
 | usedTokens | The estimate actually spent on the returned bodies. |
-| files | The chosen files, each with its part, layer, kind, line window and why it was chosen. |
+| files | The chosen files, each with its part, layer, kind, `fromLine`/`toLine`, symbol (if any) and why it was chosen. |
 | omitted | Every planned file that did not fit, with the reason. |
+| security | Hidden-instruction comments and invisible characters removed from the returned bodies. |
+| receipt | SHA-256 digest of the canonical response chunks, omissions, security findings and trust. Optional Ed25519 signature. |
 | trust | Index source, freshness, coverage, redaction count and named partial reasons. |
 
-A file in files may be a window rather than the whole body. The window is line-numbered and states
-whether more remains, so an agent can ask for the next page instead of assuming it has the file.
+A file in files may be a window rather than the whole body. The window is line-numbered with the
+real source line numbers and states whether more remains, so an agent can ask for the next page
+instead of assuming it has the file. Hidden HTML comments that look like instructions, zero-width
+characters and bidi controls are removed before the body is returned; the security array names what
+was removed without echoing the payload.
 
 ## A worked example
 
@@ -79,10 +86,32 @@ names the files that did not fit; if the redaction tests are omitted, the trust 
 coverage is complete for the plan, because the plan itself is what was bounded. Read omitted before
 concluding that the answer is complete.
 
+## Line targeting and receipts
+
+Pass `symbols` when you know the declaration; the tool uses the parsed `declarationSpans` and
+returns the span, with `fromLine`/`toLine` and `symbol`. Pass `ranges` when you already know the
+lines:
+
+```json
+{
+  "name": "snapshot_context",
+  "arguments": {
+    "ranges": [{ "path": "src/mcp/retrieval.ts", "startLine": 96, "endLine": 135 }],
+    "maxTokens": 4000
+  }
+}
+```
+
+The receipt is deterministic for the same index and inputs. `digest` covers the canonical chunk
+metadata, omission list, security findings and trust envelope; each chunk also has its own
+`sha256`. Set `signReceipt: true` with `SNAPSHOT_SIGNING_KEY` configured to add an Ed25519
+signature over the same canonical payload. A receipt proves what was returned; it does not prove
+the code was correct.
+
 ## Limits
 
-- **Terms, not intent.** Synonyms the planner does not know are missed. Pass files or symbols when
-  you know the target.
+- **Terms, not intent.** Synonyms the planner does not know are missed. Pass files, symbols or
+  ranges when you know the target.
 - **Token estimates, not tokenizer counts.** The estimate is useful for choosing a budget; it is not
   a model's exact count.
 - **No write access.** The tool never edits or runs code. It returns context.

@@ -144,3 +144,19 @@ test("guard masks a credential-shaped path in its output", (t) => {
   assert.equal(result.stdout.includes("AKIAIOSFODNN7EXAMPLE"), false);
   assert.match(result.stdout, /REDACTED/);
 });
+
+
+test("guard reports a documentation gap for an undocumented public symbol", (t) => {
+  const repo = makeTempDir(t, "guard-docs-");
+  write(repo, "package.json", JSON.stringify({ name: "guard-docs", version: "1.0.0" }));
+  write(repo, "README.md", "# API\n\n### oldApi\n\nOld API.\n");
+  write(repo, "src/lib/a.ts", "export const newApi = 2;\n");
+  const result = run(["guard", "--cwd", repo, "--paths", "src/lib/a.ts", "--format", "json"], repo);
+  assert.equal(result.status, 0, result.stderr);
+  const report = JSON.parse(result.stdout);
+  const docs = report.gaps.filter((gap) => gap.kind === "documentation");
+  assert.equal(docs.length, 1, result.stdout);
+  assert.equal(docs[0].path, "src/lib/a.ts");
+  assert.deepEqual(docs[0].symbols, ["newApi"]);
+  assert.equal(report.omitted.documentation, 0);
+});

@@ -1,6 +1,6 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
-import { createHash, randomUUID } from "node:crypto";
+import { createHash, createPublicKey, randomUUID, sign } from "node:crypto";
 import type { auditSnapshot } from "../auditor/health.js";
 import { renderExplainText } from "../explain.js";
 import type { ExplainResult } from "../explain.js";
@@ -10,6 +10,8 @@ import type { LiveIndexResult } from "../live-index.js";
 import { DEFAULT_MAX_PROGRAM_FILES } from "../ast/ts-program.js";
 import type { MultiSymbolReferencesResult, SymbolQueryTarget, SymbolReference } from "../ast/ts-program.js";
 import { isSensitivePath } from "../scanner/files.js";
+import { loadSigningKey } from "../signing.js";
+import { scanHiddenText } from "../security/hidden.js";
 import { planForQuestion } from "./retrieval.js";
 import { findSection, parsePartSections, windowText } from "./part.js";
 import { estimateTokens } from "../tokenize.js";
@@ -203,6 +205,105 @@ function symbolsOf(entry: FileEntry): string[] {
   return [...new Set(names)].sort((left, right) => left.localeCompare(right));
 }
 
+interface ContextRange {
+  startLine: number;
+  endLine: number;
+}
+
+interface ContextTarget {
+  why: string;
+  range?: ContextRange;
+  symbol?: string;
+  explicitRange?: boolean;
+}
+
+interface DeclarationSpanLike {
+  name: string;
+  startLine: number;
+  endLine: number;
+}
+
+/** Declaration spans exist only when the parser emitted a summary; guard the shape. */
+function declarationSpansOf(entry: FileEntry): DeclarationSpanLike[] {
+  const summary = entry.summary;
+  if (!summary || typeof summary !== "object") return [];
+  const spans = (summary as unknown as { declarationSpans?: unknown }).declarationSpans;
+  if (!Array.isArray(spans)) return [];
+  return spans.filter((span): span is DeclarationSpanLike => {
+    if (span === null || typeof span !== "object") return false;
+    const candidate = span as { name?: unknown; startLine?: unknown; endLine?: unknown };
+    return (
+      typeof candidate.name === "string" &&
+      typeof candidate.startLine === "number" &&
+      Number.isInteger(candidate.startLine) &&
+      typeof candidate.endLine === "number" &&
+      Number.isInteger(candidate.endLine) &&
+      candidate.startLine >= 1 &&
+      candidate.endLine >= candidate.startLine
+    );
+  });
+}
+
+function symbolSpanOf(entry: FileEntry, symbol: string): DeclarationSpanLike | null {
+  const wanted = symbol.toLowerCase();
+  const matches = declarationSpansOf(entry).filter((span) => span.name.toLowerCase() === wanted);
+  return matches[0] ?? null;
+}
+
+function identifierTokens(value: string): string[] {
+  return value
+    .replace(/([a-z0-9])([A-Z])/g, "$1 $2")
+    .toLowerCase()
+    .split(/[^a-z0-9]+/)
+    .filter((token) => token.length > 2);
+}
+
+/**
+ * Picks the most question-relevant declaration in a file.
+ *
+ * The old context tool always started at line 1, so a question about a component at line 645 got
+ * the file head. A declaration whose name or camel-case tokens occur in the question is a much
+ * better anchor. Ambiguous questions fall back to the old head behaviour rather than guessing.
+ */
+function questionSpanOf(entry: FileEntry, question: string): DeclarationSpanLike | null {
+  const asked = question.toLowerCase();
+  const tokens = new Set(identifierTokens(question));
+  let best: DeclarationSpanLike | null = null;
+  let bestScore = 0;
+  for (const span of declarationSpansOf(entry)) {
+    if (span.name.length < 3) continue;
+    const nameTokens = identifierTokens(span.name);
+    // A single-word name that happens to be an English word ("Locale") is not a useful anchor.
+    // Multi-word declarations (defaultLocale, ThemeSwitcher, generateStaticParams) are.
+    if (nameTokens.length < 2) continue;
+    let score = asked.includes(span.name.toLowerCase()) ? 8 : 0;
+    for (const token of nameTokens) if (tokens.has(token)) score += 2;
+    if (score > bestScore) {
+      best = span;
+      bestScore = score;
+    }
+  }
+  // One matching word is too weak: "locale" matched a one-line `type Locale` and replaced a
+  // useful file head with a useless fragment. Require at least two matching name tokens, or an
+  // exact name match (which scores 8).
+  return bestScore >= 4 ? best : null;
+}
+
+function clampRange(range: ContextRange, totalLines: number): ContextRange | null {
+  const start = Math.max(1, Math.min(range.startLine, Math.max(1, totalLines)));
+  const end = Math.max(start, Math.min(range.endLine, Math.max(1, totalLines)));
+  if (totalLines > 0 && range.startLine > totalLines) return null;
+  return { startLine: start, endLine: end };
+}
+
+function stableJson(value: unknown): string {
+  if (value === undefined) return "null";
+  if (value === null || typeof value !== "object") return JSON.stringify(value);
+  if (Array.isArray(value)) return "[" + value.map(stableJson).join(",") + "]";
+  const record = value as Record<string, unknown>;
+  return "{" + Object.keys(record).sort().map((key) => JSON.stringify(key) + ":" + stableJson(record[key])).join(",") + "}";
+}
+
 async function prepare(
   args: JsonObject,
   context: ToolContext,
@@ -369,11 +470,11 @@ function bodyFor(
 }
 
 /** Prefixes every line with its 1-based source line number, as docs/answer.md promises. */
-function numberWindow(text: string): string {
+function numberWindow(text: string, startLine = 1): string {
   if (text.length === 0) return text;
   return text
     .split("\n")
-    .map((line, index) => index + 1 + ": " + line)
+    .map((line, index) => startLine + index + ": " + line)
     .join("\n");
 }
 
@@ -605,10 +706,28 @@ const contextTool: ToolSpec = {
       question: { type: "string", description: "Natural-language question or task." },
       files: { type: "array", items: { type: "string" }, description: "Explicit repository-relative paths." },
       symbols: { type: "array", items: { type: "string" }, description: "Exported or defined symbol names." },
+      ranges: {
+        type: "array",
+        description: "Explicit 1-based line ranges. Each range is honored before the file head or a symbol span.",
+        items: {
+          type: "object",
+          properties: {
+            path: { type: "string", description: "Repository-relative path." },
+            startLine: { type: "integer", minimum: 1 },
+            endLine: { type: "integer", minimum: 1 },
+          },
+          required: ["path", "startLine", "endLine"],
+          additionalProperties: false,
+        },
+      },
       maxTokens: { type: "integer", minimum: 500, maximum: 200000, default: 20000 },
       linesPerFile: { type: "integer", minimum: 10, maximum: 2000, default: 80 },
       includeTests: { type: "boolean", description: "Include test files (default false)." },
       planOnly: { type: "boolean", description: "Return the reading plan without file bodies." },
+      signReceipt: {
+        type: "boolean",
+        description: "Sign the context receipt with SNAPSHOT_SIGNING_KEY. Requires a configured key.",
+      },
       live: LIVE_PROPERTY,
       root: ROOT_PROPERTY,
       outDir: OUT_DIR_PROPERTY,
@@ -624,6 +743,8 @@ const contextTool: ToolSpec = {
       omitted: { type: "array", items: { type: "object" } },
       skipped: { type: "array", items: { type: "object" } },
       notes: { type: "array", items: { type: "string" } },
+      security: { type: "array", items: { type: "object" } },
+      receipt: { type: "object" },
       trust: { type: "object" },
     },
   },
@@ -641,8 +762,13 @@ const contextTool: ToolSpec = {
     const question = typeof args.question === "string" ? args.question.trim() : "";
     const wantedFiles = Array.isArray(args.files) ? args.files.filter((item): item is string => typeof item === "string") : [];
     const wantedSymbols = Array.isArray(args.symbols) ? args.symbols.filter((item): item is string => typeof item === "string") : [];
-    if (question.length === 0 && wantedFiles.length === 0 && wantedSymbols.length === 0) {
-      return failure("Provide at least one of question, files or symbols.");
+    if (
+      question.length === 0 &&
+      wantedFiles.length === 0 &&
+      wantedSymbols.length === 0 &&
+      !(Array.isArray(args.ranges) && args.ranges.length > 0)
+    ) {
+      return failure("Provide at least one of question, files, symbols or ranges.");
     }
     const budget = Math.min(200000, Math.max(500, typeof args.maxTokens === "number" ? args.maxTokens : 20000));
     const linesPerFile = Math.min(2000, Math.max(10, typeof args.linesPerFile === "number" ? args.linesPerFile : 80));
@@ -653,10 +779,53 @@ const contextTool: ToolSpec = {
           cwd: workspace.root,
         })
       : null;
-    const targets = new Map<string, string>();
+    const wantedRanges: Array<{ path: string; startLine: number; endLine: number }> = [];
+    if (args.ranges !== undefined) {
+      if (!Array.isArray(args.ranges)) return failure('"ranges" must be an array.');
+      for (const raw of args.ranges) {
+        if (raw === null || typeof raw !== "object") return failure('"ranges" entries must be objects.');
+        const candidate = raw as { path?: unknown; startLine?: unknown; endLine?: unknown };
+        if (typeof candidate.path !== "string" || candidate.path.trim().length === 0) {
+          return failure('"ranges[].path" must be a non-empty string.');
+        }
+        if (
+          typeof candidate.startLine !== "number" ||
+          !Number.isInteger(candidate.startLine) ||
+          candidate.startLine < 1
+        ) {
+          return failure('"ranges[].startLine" must be a positive integer.');
+        }
+        if (
+          typeof candidate.endLine !== "number" ||
+          !Number.isInteger(candidate.endLine) ||
+          candidate.endLine < 1
+        ) {
+          return failure('"ranges[].endLine" must be a positive integer.');
+        }
+        if (candidate.endLine < candidate.startLine) {
+          return failure('"ranges[].endLine" must be greater than or equal to startLine.');
+        }
+        wantedRanges.push({ path: candidate.path.trim(), startLine: candidate.startLine, endLine: candidate.endLine });
+      }
+    }
+    if (question.length === 0 && wantedFiles.length === 0 && wantedSymbols.length === 0 && wantedRanges.length === 0) {
+      return failure("Provide at least one of question, files, symbols or ranges.");
+    }
+    const receiptKey = args.signReceipt === true ? loadSigningKey() : null;
+    if (args.signReceipt === true && receiptKey === null) {
+      return failure("signReceipt requires SNAPSHOT_SIGNING_KEY to contain an Ed25519 private key.");
+    }
+    const targets = new Map<string, ContextTarget>();
     const preOmitted: Array<{ path: string; reason: string }> = [];
     if (plan !== null) {
-      for (const file of plan.files) targets.set(file.path, file.why);
+      for (const file of plan.files) {
+        const entry = entryFor(index.manifest, file.path);
+        const span = entry === null ? null : questionSpanOf(entry, question);
+        targets.set(file.path, {
+          why: file.why,
+          ...(span === null ? {} : { range: { startLine: span.startLine, endLine: span.endLine }, symbol: span.name }),
+        });
+      }
       for (const file of plan.skipped) {
         preOmitted.push({ path: file.path, reason: file.reason });
       }
@@ -671,20 +840,38 @@ const contextTool: ToolSpec = {
         preOmitted.push({ path: relative, reason: "sensitive-file" });
         continue;
       }
-      targets.set(relative, "requested file");
+      targets.set(relative, { why: "requested file" });
     }
     for (const symbol of wantedSymbols) {
       const needle = symbol.toLowerCase();
       for (const file of index.manifest.files) {
         if (symbolsOf(file).some((name) => name.toLowerCase() === needle)) {
-          if (!targets.has(file.relativePath)) {
-            targets.set(file.relativePath, "defines " + symbol);
-          }
+          const span = symbolSpanOf(file, symbol);
+          targets.set(file.relativePath, {
+            why: "defines " + symbol,
+            ...(span === null ? {} : { range: { startLine: span.startLine, endLine: span.endLine }, symbol: span.name }),
+          });
         }
       }
     }
+    for (const wanted of wantedRanges) {
+      const relative = toRelativePath(workspace.root, wanted.path);
+      if (relative === null) {
+        preOmitted.push({ path: wanted.path, reason: "outside the served repository" });
+        continue;
+      }
+      if (isSensitivePath(relative)) {
+        preOmitted.push({ path: relative, reason: "sensitive-file" });
+        continue;
+      }
+      targets.set(relative, {
+        why: "requested range",
+        range: { startLine: wanted.startLine, endLine: wanted.endLine },
+        explicitRange: true,
+      });
+    }
     if (args.planOnly === true) {
-      if (plan !== null && wantedFiles.length === 0 && wantedSymbols.length === 0) {
+      if (plan !== null && wantedFiles.length === 0 && wantedSymbols.length === 0 && wantedRanges.length === 0) {
         return {
           text: [
             "Plan for: " + question,
@@ -695,16 +882,35 @@ const contextTool: ToolSpec = {
           structured: { ...plan, trust: index.trust } as unknown as JsonObject,
         };
       }
-      const plannedFiles: Array<{ path: string; part: string; layer: string; kind: string; tokens: number; mode: string; why: string }> = [];
+      const plannedFiles: Array<{
+        path: string;
+        part: string;
+        layer: string;
+        kind: string;
+        tokens: number;
+        mode: "full" | "range";
+        fromLine: number;
+        toLine: number;
+        symbol?: string;
+        why: string;
+      }> = [];
       const planSkipped: Array<{ path: string; reason: string }> = [...preOmitted];
       let planUsed = 0;
-      for (const [relativePath, why] of targets.entries()) {
+      for (const [relativePath, target] of targets.entries()) {
         const entry = entryFor(index.manifest, relativePath);
         if (entry === null) {
           planSkipped.push({ path: relativePath, reason: "not in the index" });
           continue;
         }
-        const estimated = Math.max(1, Math.ceil(entry.includedBytes / 4));
+        const range = target.range === undefined ? null : clampRange(target.range, entry.lines);
+        if (target.range !== undefined && range === null) {
+          planSkipped.push({ path: target.symbol === undefined ? relativePath : relativePath + " (" + target.symbol + ")", reason: "range is past the end of the file" });
+          continue;
+        }
+        const lineCount = range === null ? null : range.endLine - range.startLine + 1;
+        const estimated = range === null
+          ? Math.max(1, Math.ceil(entry.includedBytes / 4))
+          : Math.max(1, Math.ceil((entry.includedBytes * lineCount!) / Math.max(1, entry.includedLines) / 4));
         if (planUsed + estimated > budget) {
           planSkipped.push({ path: relativePath, reason: "does not fit the remaining budget" });
           continue;
@@ -716,8 +922,11 @@ const contextTool: ToolSpec = {
           layer: entry.layer,
           kind: entry.kind,
           tokens: estimated,
-          mode: "full",
-          why,
+          mode: range === null ? "full" : "range",
+          fromLine: range === null ? 1 : range.startLine,
+          toLine: range === null ? entry.lines : range.endLine,
+          ...(target.symbol === undefined ? {} : { symbol: target.symbol }),
+          why: target.why,
         });
       }
       const planNotes = plan === null ? [] : [...plan.notes];
@@ -725,7 +934,7 @@ const contextTool: ToolSpec = {
         text: [
           "Plan" + (question.length > 0 ? " for: " + question : ""),
           "Budget: " + planUsed + " of " + budget + " tokens; " + plannedFiles.length + " file(s).",
-          ...plannedFiles.map((file, position) => (position + 1) + ". " + file.path + " (" + file.tokens + " tokens) - " + file.why),
+          ...plannedFiles.map((file, position) => (position + 1) + ". " + file.path + " (" + file.tokens + " tokens, lines " + file.fromLine + "–" + file.toLine + ") - " + file.why),
           ...planNotes.map((note) => "- " + note),
         ].join("\n"),
         structured: {
@@ -740,18 +949,22 @@ const contextTool: ToolSpec = {
       };
     }
     const omitted: Array<{ path: string; reason: string }> = [...preOmitted];
+    const security: Array<{ path: string; kind: string; line: number; detail: string }> = [];
     const blocks: Array<{
       path: string;
       tokens: number;
       why: string;
       fromLine: number;
+      toLine: number;
       returnedLines: number;
       totalLines: number;
       truncated: boolean;
+      symbol?: string;
+      chunkHash: string;
     }> = [];
     const sections: string[] = [];
     let used = 0;
-    for (const [relativePath, why] of targets.entries()) {
+    for (const [relativePath, target] of targets.entries()) {
       if (used >= budget) {
         omitted.push({ path: relativePath, reason: "budget" });
         continue;
@@ -761,7 +974,7 @@ const contextTool: ToolSpec = {
         omitted.push({ path: relativePath, reason: "not in the index" });
         continue;
       }
-      const body = bodyFor(workspace, index, entry);
+      let body = bodyFor(workspace, index, entry);
       if (body === null) {
         omitted.push({
           path: relativePath,
@@ -771,18 +984,36 @@ const contextTool: ToolSpec = {
         });
         continue;
       }
-      let window = windowText(body, 1, linesPerFile);
-      let capped = capResultText(numberWindow(window.text));
+      const hidden = scanHiddenText(body);
+      if (hidden.findings.length > 0) {
+        body = hidden.text;
+        for (const finding of hidden.findings) security.push({ path: relativePath, ...finding });
+      }
+      const totalLines = body.length === 0 ? 0 : body.split("\n").length;
+      const range = target.range === undefined ? null : clampRange(target.range, totalLines);
+      if (target.range !== undefined && range === null) {
+        omitted.push({ path: relativePath, reason: "range is past the end of the file" });
+        continue;
+      }
+      const startLine = range === null ? 1 : range.startLine;
+      const requestedLines = range === null ? linesPerFile : range.endLine - range.startLine + 1;
+      const lineLimit = target.explicitRange === true ? Math.min(2000, requestedLines) : Math.min(linesPerFile, requestedLines);
+      let window = windowText(body, startLine, lineLimit);
+      if (window.pastEnd || window.returnedLines === 0) {
+        omitted.push({ path: relativePath, reason: "range is past the end of the file" });
+        continue;
+      }
+      let capped = capResultText(numberWindow(window.text, startLine));
       let text = capped.text;
       let tokens = Math.max(1, estimateTokens(text));
       if (used + tokens > budget) {
-        const keep = Math.max(4, Math.floor(((budget - used) / tokens) * linesPerFile));
+        const keep = Math.max(4, Math.floor(((budget - used) / tokens) * window.returnedLines));
         if (keep < 4) {
           omitted.push({ path: relativePath, reason: "budget" });
           continue;
         }
-        window = windowText(body, 1, keep);
-        capped = capResultText(numberWindow(window.text));
+        window = windowText(body, startLine, keep);
+        capped = capResultText(numberWindow(window.text, startLine));
         text = capped.text;
         tokens = Math.max(1, estimateTokens(text));
         if (used + tokens > budget || text.length === 0) {
@@ -792,23 +1023,61 @@ const contextTool: ToolSpec = {
       }
       const returnedLines = text.length === 0 ? 0 : text.split("\n").length;
       const truncated = window.truncated || capped.clipped;
+      const toLine = startLine + returnedLines - 1;
       sections.push(
-        "### " + relativePath + " (" + entry.part + ", lines 1–" + returnedLines +
-          " of " + window.totalLines + (truncated ? "; more remains" : "") + ")"
+        "### " + relativePath + (target.symbol === undefined ? "" : " — " + target.symbol) + " (" + entry.part + ", lines " +
+          startLine + "–" + toLine + " of " + window.totalLines + (truncated ? "; more remains" : "") + ")"
       );
       sections.push(text);
       blocks.push({
         path: relativePath,
         tokens,
-        why,
-        fromLine: 1,
+        why: target.why,
+        fromLine: startLine,
+        toLine,
         returnedLines,
         totalLines: window.totalLines,
         truncated,
+        ...(target.symbol === undefined ? {} : { symbol: target.symbol }),
+        chunkHash: sha256Of(Buffer.from(text, "utf8")),
       });
       used += tokens;
     }
-    const notes = omitted.length === 0 ? [] : ["Not returned: " + omitted.map((entry) => entry.path + " (" + entry.reason + ")").join(", ") + "."];
+    if (security.length > 0) {
+      index.trust.reasons = [...new Set([...index.trust.reasons, security.length + " hidden instruction or invisible character(s) removed"])];
+    }
+    const notes: string[] = [];
+    if (omitted.length > 0) notes.push("Not returned: " + omitted.map((entry) => entry.path + " (" + entry.reason + ")").join(", ") + ".");
+    if (security.length > 0) notes.push("Security: " + security.length + " hidden item(s) removed.");
+    const receiptChunks = blocks.map((block) => ({
+      path: block.path,
+      fromLine: block.fromLine,
+      toLine: block.toLine,
+      tokens: block.tokens,
+      why: block.why,
+      ...(block.symbol === undefined ? {} : { symbol: block.symbol }),
+      sha256: block.chunkHash,
+    }));
+    const receiptPayload: Record<string, unknown> = {
+      schemaVersion: 1,
+      algorithm: "sha256",
+      chunks: receiptChunks,
+      omitted,
+      security,
+      trust: index.trust,
+    };
+    const receiptDigest = sha256Of(Buffer.from(stableJson(receiptPayload), "utf8"));
+    const receipt: Record<string, unknown> = { ...receiptPayload, digest: receiptDigest };
+    if (receiptKey !== null) {
+      const payloadBytes = Buffer.from(stableJson(receiptPayload), "utf8");
+      const publicKey = createPublicKey(receiptKey).export({ type: "spki", format: "der" }).toString("base64");
+      receipt.signature = {
+        algorithm: "ed25519",
+        publicKey,
+        value: sign(null, payloadBytes, receiptKey).toString("base64"),
+      };
+    }
+    if (receiptChunks.length > 0) notes.push("Receipt: sha256 " + receiptDigest.slice(0, 16) + "…");
     const response = capResponseText([sections.join("\n\n"), ...notes].filter((part) => part.length > 0).join("\n\n"));
     return {
       text: response.text,
@@ -817,6 +1086,8 @@ const contextTool: ToolSpec = {
         usedTokens: used,
         files: blocks,
         omitted,
+        security,
+        receipt,
         ...(response.clipped ? { clippedAtBytes: MAX_RESULT_BYTES } : {}),
         trust: index.trust,
       } as unknown as JsonObject,
@@ -853,7 +1124,11 @@ const locateTool: ToolSpec = {
   },
   outputSchema: {
     type: "object",
-    properties: { total: { type: "integer" }, matches: { type: "array", items: { type: "object" } } },
+    properties: {
+      total: { type: "integer" },
+      matches: { type: "array", items: { type: "object" } },
+      security: { type: "array", items: { type: "object" } },
+    },
   },
   annotations: READ_ONLY,
   async handler(args, context) {
@@ -986,6 +1261,7 @@ const locateTool: ToolSpec = {
     }
     const shouldText = by === "text" || (by === "auto" && matches.length === 0 && rawQuery.length >= 3);
     let textCapReason: string | null = null;
+    const security: Array<{ path: string; kind: string; line: number; detail: string }> = [];
     if (shouldText) {
       let scanned = 0;
       for (const entry of index.manifest.files) {
@@ -1010,6 +1286,13 @@ const locateTool: ToolSpec = {
           if (!(pattern === null ? line.toLowerCase().includes(needle) : pattern.test(line))) continue;
           const from = Math.max(0, lineIndex - contextLines);
           const to = Math.min(lines.length, lineIndex + contextLines + 1);
+          const excerpt = scanHiddenText(lines.slice(from, to).join("\n").trim());
+          if (excerpt.findings.length > 0) {
+            for (const finding of excerpt.findings) {
+              security.push({ path: entry.relativePath, ...finding, line: lineIndex + 1 });
+            }
+          }
+          if (excerpt.text.trim().length === 0) continue;
           textMatches.push({
             path: entry.relativePath,
             layer: entry.layer,
@@ -1017,7 +1300,7 @@ const locateTool: ToolSpec = {
             part: entry.part,
             matchedBy: "text",
             line: lineIndex + 1,
-            text: lines.slice(from, to).join("\n").trim().slice(0, 500),
+            text: excerpt.text.slice(0, 500),
           });
           if (textMatches.length >= limit) break;
         }
@@ -1117,6 +1400,7 @@ const locateTool: ToolSpec = {
       structured: {
         total: matches.length + textMatches.length,
         matches: combined,
+        ...(security.length === 0 ? {} : { security }),
         ...(references.length === 0 ? {} : { references }),
         trust: index.trust,
       } as unknown as JsonObject,
@@ -1129,7 +1413,7 @@ const readTool: ToolSpec = {
   title: "Read a redacted line window",
   description:
     "Return lines from one redacted file, served by the live index when available. Sensitive paths " +
-    "are never readable, and one response is capped at 64 KiB. Read-only.",
+    "are never readable, hidden instructions are removed, and one response is capped at 64 KiB. Read-only.",
   inputSchema: {
     type: "object",
     properties: {
@@ -1152,6 +1436,7 @@ const readTool: ToolSpec = {
       returnedLines: { type: "integer" },
       totalLines: { type: "integer" },
       pageable: { type: "boolean" },
+      security: { type: "array", items: { type: "object" } },
       trust: { type: "object" },
     },
   },
@@ -1193,9 +1478,16 @@ const readTool: ToolSpec = {
     if (partTooLargeFor(workspace, entry)) {
       return failure(entry.part + " is larger than the " + MAX_PART_READ_BYTES + "-byte read cap; narrow the snapshot or use snapshot_locate.");
     }
-    const body = bodyFor(workspace, index, entry);
+    let body = bodyFor(workspace, index, entry);
     if (body === null) {
       return failure(relativePath + " is recorded in " + entry.part + " but its body could not be read. Run snapshot_generate.");
+    }
+    const security: Array<{ path: string; kind: string; line: number; detail: string }> = [];
+    const hidden = scanHiddenText(body);
+    if (hidden.findings.length > 0) {
+      body = hidden.text;
+      for (const finding of hidden.findings) security.push({ path: entry.relativePath, ...finding });
+      index.trust.reasons = [...new Set([...index.trust.reasons, security.length + " hidden instruction or invisible character(s) removed"])];
     }
     const window = windowText(body, fromLine, lineCount);
     // Reserve room for the header and footer before capping the body. Capping the body at the
@@ -1249,6 +1541,7 @@ const readTool: ToolSpec = {
           : {}),
         truncated: window.truncated || clipped,
         pageable: !clipped,
+        security,
         trust: index.trust,
       } as unknown as JsonObject,
     };

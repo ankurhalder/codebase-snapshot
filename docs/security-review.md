@@ -133,6 +133,11 @@ addition was reviewed with the same question — what new input arrives, and wha
   now fails the audit; before, both passed. This turns a tampered snapshot into a detected one.
 - **`snapshot_context`** (0.15.5) reads only `parts/` through the same parser, so redaction and
   exclusions apply exactly as they do to `snapshot_read`; it adds no file-system surface.
+- **Hidden instructions and context receipts** (0.22.2): context/read/locate remove HTML comments
+  that read like AI instructions, zero-width characters and bidi controls before a body is
+  returned, and report the removals without echoing the payload. The receipt hashes the returned
+  chunks and the sanitized omission/security/trust metadata; signing uses the existing Ed25519 key
+  path and fails closed when `signReceipt` is requested without a key.
 - **`--only`/`--ignore`** (0.14.6, tightened 0.21.0) never widen the MCP surface: the CLI may
   replace its own config's allow-list, but an MCP request that tries to replace a declared
   `include` allow-list is refused. `--ignore` only adds excludes. Sensitive files stay excluded.

@@ -185,7 +185,10 @@ diff, and the commit, are then yours.
 If the agent runs inside an MCP client, \`npx ${PACKAGE_NAME}@latest mcp\` serves this repository
 as 7 tools over stdio instead of shelling out. Reads are live by default, so uncommitted edits and
 new files are overlaid in memory; the snapshot is not required. Excluded files and redacted values
-never reach the context. Use \`snapshot_impact\` before editing, \`snapshot_locate\` before
-\`snapshot_read\`, and \`snapshot_validate\` before trusting context from an earlier session.
+never reach the context. \`snapshot_context\` starts an explicit symbol at its declaration span
+(or a requested range), removes hidden instructions, and returns a receipt that hashes exactly
+what it returned; pass \`signReceipt: true\` with \`SNAPSHOT_SIGNING_KEY\` set to sign it. Use
+\`snapshot_impact\` before editing, \`snapshot_locate\` before \`snapshot_read\`, and
+\`snapshot_validate\` before trusting context from an earlier session.
 `;
 }

@@ -39,9 +39,12 @@ walk.
 
 **Cost:** medium · **Read-only:** yes
 
-The minimum redacted, line-numbered context for a question, file list or symbol list inside a hard
-token budget. `planOnly` returns the ranked reading plan without bodies. Every requested file that
-does not fit is named in `omitted[]`.
+The minimum redacted, line-numbered context for a question, file list, symbol list or explicit
+line ranges inside a hard token budget. An explicit symbol starts at its parsed declaration span;
+a range is numbered from its real start line. `planOnly` returns the ranked reading plan without
+bodies. Every requested file that does not fit is named in `omitted[]`. Hidden instructions and
+invisible characters are removed, and the response carries a `receipt` with chunk hashes and a
+canonical digest; `signReceipt` adds an Ed25519 signature when a signing key is configured.
 
 ```json
 {
@@ -50,6 +53,18 @@ does not fit is named in `omitted[]`.
     "question": "how does impact pruning work",
     "maxTokens": 12000,
     "linesPerFile": 100
+  }
+}
+```
+
+A precise request uses the same tool:
+
+```json
+{
+  "name": "snapshot_context",
+  "arguments": {
+    "ranges": [{ "path": "src/impact.ts", "startLine": 180, "endLine": 240 }],
+    "maxTokens": 4000
   }
 }
 ```

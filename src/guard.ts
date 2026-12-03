@@ -10,13 +10,14 @@ export type GuardClient = "claude" | "copilot" | "codex" | "raw";
 
 /** One thing the change reaches that is not in the change set. */
 export interface GuardGap {
-  kind: "consumer" | "test" | "route";
+  kind: "consumer" | "test" | "route" | "documentation";
   path: string;
   distance?: number;
   via?: string;
   confidence?: string;
   covers?: string[];
   methods?: string[];
+  symbols?: string[];
 }
 
 /** What guard reports. Deliberately small: the caller is an agent with a token budget. */
@@ -28,7 +29,7 @@ export interface GuardReport {
   /** How the traversal matched: changed symbols, or file-level imports only. */
   confidence: "symbol-pruned" | "file-import";
   truncated: boolean;
-  omitted: { consumers: number; tests: number; routes: number };
+  omitted: { consumers: number; tests: number; routes: number; documentation: number };
 }
 
 export interface GuardHookInput {
@@ -40,6 +41,7 @@ export interface GuardHookInput {
 const MAX_CONSUMERS = 10;
 const MAX_TESTS = 5;
 const MAX_ROUTES = 5;
+const MAX_DOCUMENTATION = 5;
 const MAX_HOOK_CHARS = 1200;
 
 function take<T>(values: readonly T[], limit: number): { taken: T[]; omitted: number } {
@@ -74,7 +76,10 @@ function routeGap(entry: ImpactRoute): GuardGap {
  * have missed: consumers outside the change, candidate tests outside the change,
  * and affected routes. It never repeats a file the change already touched.
  */
-export function buildGuardReport(impact: ImpactReport): GuardReport {
+export function buildGuardReport(
+  impact: ImpactReport,
+  documentation: readonly { path: string; symbols: readonly string[] }[] = []
+): GuardReport {
   // A deleted file is part of the change set. Filtering deletions out here made the guard
   // report the deleted route as an untouched gap and a delete-only change as `changed: []`.
   const changedSet = new Set(impact.changed.map((entry) => entry.path));
@@ -87,11 +92,20 @@ export function buildGuardReport(impact: ImpactReport): GuardReport {
   const consumerPart = take(consumers, MAX_CONSUMERS);
   const testPart = take(tests, MAX_TESTS);
   const routePart = take(routes, MAX_ROUTES);
+  // A documentation gap intentionally names the changed file: that is the thing whose docs are
+  // missing. Do not filter it through changedSet (which excludes consumers/tests already in the
+  // change) or every docs gap disappears.
+  const documentationPart = take(documentation, MAX_DOCUMENTATION);
 
   const gaps: GuardGap[] = [
     ...consumerPart.taken.map(toGap),
     ...testPart.taken.map(testGap),
     ...routePart.taken.map(routeGap),
+    ...documentationPart.taken.map((gap) => ({
+      kind: "documentation" as const,
+      path: safePath(gap.path),
+      symbols: gap.symbols.map((symbol) => escapeControls(symbol)),
+    })),
   ];
 
   const symbolPruned = impact.affected.some(
@@ -111,11 +125,13 @@ export function buildGuardReport(impact: ImpactReport): GuardReport {
       impact.truncated ||
       consumerPart.omitted > 0 ||
       testPart.omitted > 0 ||
-      routePart.omitted > 0,
+      routePart.omitted > 0 ||
+      documentationPart.omitted > 0,
     omitted: {
       consumers: consumerPart.omitted,
       tests: testPart.omitted,
       routes: routePart.omitted,
+      documentation: documentationPart.omitted,
     },
   };
 }
@@ -123,6 +139,7 @@ export function buildGuardReport(impact: ImpactReport): GuardReport {
 function label(gap: GuardGap): string {
   if (gap.kind === "test") return "test";
   if (gap.kind === "route") return "route";
+  if (gap.kind === "documentation") return "docs";
   return "consumer";
 }
 
@@ -146,6 +163,8 @@ export function renderGuardText(report: GuardReport): string {
       if (meta.length > 0) parts.push("(" + meta.join(", ") + ")");
     } else if (gap.kind === "test") {
       parts.push("(test" + (gap.covers && gap.covers.length > 0 ? ": " + gap.covers.join(", ") : "") + ")");
+    } else if (gap.kind === "documentation") {
+      parts.push("(documentation" + (gap.symbols && gap.symbols.length > 0 ? ": " + gap.symbols.join(", ") : "") + ")");
     } else {
       parts.push("(route" + (gap.methods && gap.methods.length > 0 ? ": " + gap.methods.join(", ") : "") + ")");
     }
@@ -160,7 +179,9 @@ export function renderGuardText(report: GuardReport): string {
         omitted.tests +
         " test(s), " +
         omitted.routes +
-        " route(s) omitted"
+        " route(s), " +
+        omitted.documentation +
+        " documentation gap(s) omitted"
     );
   }
   lines.push("  coverage: " + report.trust.coverage + " · confidence: " + report.confidence);
@@ -190,6 +211,8 @@ export function renderGuardHookText(report: GuardReport, maxChars = MAX_HOOK_CHA
       );
     } else if (gap.kind === "test") {
       lines.push("  test " + gap.path);
+    } else if (gap.kind === "documentation") {
+      lines.push("  docs " + gap.path + (gap.symbols && gap.symbols.length > 0 ? " (" + gap.symbols.join(", ") + ")" : ""));
     } else {
       lines.push("  route " + gap.path + (gap.methods && gap.methods.length > 0 ? " (" + gap.methods.join(", ") + ")" : ""));
     }

@@ -1,6 +1,6 @@
 {
   "name": "codebase-snapshot",
-  "version": "0.22.1",
+  "version": "0.22.2",
   "mcpName": "io.github.ankurhalder/codebase-snapshot",
   "description": "LLM codebase context you can verify: turn a repository into budgeted Markdown with a manifest of every included and skipped file, secret redaction, drift validation, and 7 MCP tools for Claude, ChatGPT, Cursor and CI.",
   "keywords": [

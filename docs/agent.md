@@ -147,6 +147,9 @@ has an MCP connection, for two reasons that are properties of the design rather 
   instead.
 - **Staleness is a first-class question.** `snapshot_validate` answers "has the code moved since
   this was built", which an agent with only a filesystem tool has no way to ask.
+- **Context is line-targeted.** `snapshot_context` uses an explicit symbol's declaration span or a
+  requested line range, not the file head. It removes hidden instructions and returns a receipt
+  that hashes exactly what was shown, so a reviewer can audit the context later.
 
 The tools are listed in [the MCP guide](mcp.md) and in the `mcp` block of
 `describe --format json`. A `root` argument may name a sub-directory of the directory the server was

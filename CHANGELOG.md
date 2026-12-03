@@ -30,6 +30,19 @@ deprecated with an explanatory message instead. `latest` has pointed at 0.9.0 si
 
 ---
 
+## 0.22.2
+
+**Line-targeted context, hidden-instruction filtering and verifiable receipts.**
+
+- `snapshot_context` now accepts explicit `ranges`, starts an explicit `symbols` target at its parsed declaration span instead of the file head, and selects a question-relevant declaration when the question names a multi-word symbol. Returned line numbers are the real source lines, including range starts.
+- Context and read responses remove HTML comments that look like AI instructions, zero-width characters and bidi controls before returning a body. Removals are reported in `security` and the trust envelope without echoing the payload.
+- Context responses carry a deterministic `receipt`: per-chunk SHA-256 hashes plus a canonical digest over chunks, omissions, security findings and trust. `signReceipt: true` adds an Ed25519 signature when `SNAPSHOT_SIGNING_KEY` is configured; without a key the request fails rather than returning an unsigned object labelled signed.
+- `guard` now reports documentation gaps: exported/component/route symbols of at least three characters that no Markdown, reStructuredText or AsciiDoc file mentions. The report adds `kind: "documentation"`, `symbols`, and `omitted.documentation`; docs gaps are conservative and only appear when the repository has a documentation surface.
+- `snapshot_locate` sanitizes text excerpts before returning them and reports hidden-text removals.
+- Documentation, the bundled skill and the MCP guides describe ranges, symbol spans, receipts and the docs-gap guard. Tests cover explicit symbols, explicit ranges, receipt stability and signing, hidden instructions in context and read, documentation gaps, and the failure when signing is requested without a key.
+
+---
+
 ## 0.22.1
 
 **Security and trust hardening after three adversarial audit passes.**

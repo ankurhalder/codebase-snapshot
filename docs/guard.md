@@ -1,8 +1,8 @@
 # Change Guard
 
 `guard` answers one question after an agent edits code: **what does this change reach that is
-not in the change set?** It returns untouched consumers, candidate tests and affected routes — or
-nothing at all.
+not in the change set?** It returns untouched consumers, candidate tests, affected routes and
+public symbols that no documentation file mentions — or nothing at all.
 
 It is the in-loop companion to [impact](impact.md) and [brief](brief.md). Impact is a report you
 ask for; Change Guard is a check that can run on every edit and stay silent until it has something
@@ -44,7 +44,7 @@ and use the hook block below.
 The hook runs a pinned CLI, so the machine needs Node.js 18+ and `npx`:
 
 ~~~bash
-npx -y codebase-snapshot@0.22.1 --version
+npx -y codebase-snapshot@0.22.2 --version
 ~~~
 
 ## Run it
@@ -58,15 +58,19 @@ codebase-snapshot guard --diff origin/main --format json
 With no options it checks the working tree against `HEAD`. The output is small on purpose:
 
 ~~~text
-Change Guard: 2 gap(s) in this change
+Change Guard: 3 gap(s) in this change
   consumer  src/api.ts (1 hop, relative-import, via src/auth.ts)
   test      tests/auth.test.ts (test: src/auth.ts)
+  docs      src/public-api.ts (newApi)
   coverage: complete · confidence: file-import
 ~~~
 
-Every gap is a path outside the change. A file the change already touched is never reported again.
-`confidence` is `symbol-pruned` only when a diff seeded symbol-level matches; a hook payload or
-`--paths` run is file-level (`file-import`).
+Consumer, test and route gaps name a path outside the change; a file the change already touched
+is never reported again. A documentation gap names the changed public file and the exported symbols
+that no Markdown/reStructuredText/AsciiDoc file mentions. Docs are checked only when the repository
+has a documentation surface, and only exported symbols of at least three characters are considered,
+so the signal stays small. `confidence` is `symbol-pruned` only when a diff seeded symbol-level
+matches; a hook payload or `--paths` run is file-level (`file-import`).
 
 ## Hook mode
 
@@ -97,7 +101,7 @@ The plugin install above already wires this hook. Use this block only for a manu
         "hooks": [
           {
             "type": "command",
-            "command": "npx -y codebase-snapshot@0.22.1 guard --hook claude",
+            "command": "npx -y codebase-snapshot@0.22.2 guard --hook claude",
             "timeout": 10
           }
         ]
@@ -116,7 +120,7 @@ The plugin install above already wires this hook. Use this block only for a manu
     "postToolUse": [
       {
         "type": "command",
-        "command": "npx -y codebase-snapshot@0.22.1 guard --hook copilot",
+        "command": "npx -y codebase-snapshot@0.22.2 guard --hook copilot",
         "timeoutSec": 10
       }
     ]
@@ -135,7 +139,7 @@ The plugin install above already wires this hook. Use this block only for a manu
         "hooks": [
           {
             "type": "command",
-            "command": "npx -y codebase-snapshot@0.22.1 guard --hook codex",
+            "command": "npx -y codebase-snapshot@0.22.2 guard --hook codex",
             "timeout": 10
           }
         ]
