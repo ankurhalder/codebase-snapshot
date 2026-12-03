@@ -243,8 +243,32 @@ export function buildBrief(input: BriefInput): BriefResult {
     header.push(...[...new Set(omitted)].map((file) => "- " + display(file) + " — did not fit the brief budget or is unavailable"));
     header.push("");
   }
-  const markdown = header.join("\n").replace(/\n{3,}/g, "\n\n").replace(/\n+$/, "") + "\n";
+  const markdown = collapseBlankLines(header.join("\n")) + "\n";
   return { markdown, usedTokens: estimateTokens(markdown), files, omitted: [...new Set(omitted)], impact };
+}
+
+/**
+ * Collapse blank-line runs to one and drop trailing blank lines.
+ *
+ * This is the loop form of replace(/\n{3,}/g, "\n\n").replace(/\n+$/, "").
+ * CodeQL flags the regex as polynomial on adversarial newline runs; the loop is
+ * linear and produces the same Markdown.
+ */
+function collapseBlankLines(value: string): string {
+  const lines = value.split("\n");
+  const out: string[] = [];
+  let blanks = 0;
+  for (const line of lines) {
+    if (line === "") {
+      blanks += 1;
+      if (blanks > 1) continue;
+    } else {
+      blanks = 0;
+    }
+    out.push(line);
+  }
+  while (out.length > 0 && out[out.length - 1] === "") out.pop();
+  return out.join("\n");
 }
 
 export function briefFromPaths(

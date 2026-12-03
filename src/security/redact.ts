@@ -944,9 +944,11 @@ const DOCKERFILE_ENV =
  */
 /** True when the physical line ends with Docker's unescaped continuation backslash. */
 function endsWithDockerContinuation(line: string): boolean {
-  const end = line.replace(/[ \t]+$/, "");
+  let end = line.length;
+  while (end > 0 && (line[end - 1] === " " || line[end - 1] === "\t")) end -= 1;
+  const trimmed = line.slice(0, end);
   let count = 0;
-  while (count < end.length && end[end.length - 1 - count] === "\\") count += 1;
+  while (count < trimmed.length && trimmed[trimmed.length - 1 - count] === "\\") count += 1;
   return count % 2 === 1;
 }
 
@@ -1301,7 +1303,12 @@ function isMarkerLine(value: string): boolean {
 }
 
 function isPlaceholderValue(value: string): boolean {
-  const trimmed = value.trim().replace(/^["'`]+/, "").replace(/["'`]+$/, "");
+  const base = value.trim();
+  let start = 0;
+  while (start < base.length && (base[start] === '"' || base[start] === "'" || base[start] === "`")) start += 1;
+  let end = base.length;
+  while (end > start && (base[end - 1] === '"' || base[end - 1] === "'" || base[end - 1] === "`")) end -= 1;
+  const trimmed = base.slice(start, end);
   if (trimmed.length === 0) return false;
   if (PLACEHOLDER_PATTERNS.some((pattern) => pattern.test(trimmed))) return true;
   // A value that is already the marker is redaction, not a credential. `scanAndRedactSecrets` is
