@@ -101,7 +101,7 @@ single page that links every doc.
 | Crawl files | robots.txt with Content-Signal and named AI crawlers, sitemap.xml, llms.txt, llms-full.txt, IndexNow key |
 | npm | 0.21.0 published with provenance on 2026-11-30; PUBLISHED and every docs pin agree |
 | GitHub | repository description and 20 topics; social preview uploaded manually |
-| MCP registry | listed as `io.github.ankurhalder/codebase-snapshot` at 0.21.0 on 2026-11-30; mcprush listing claimed 2026-12-02 |
+| MCP registry | listed as `io.github.ankurhalder/codebase-snapshot` at 0.21.0; mcprush claimed 2026-12-02; mcpservers.org approved 2026-12-03 |
 | Measurement | Google verification file deployed 2026-12-02; GSC property confirmation pending; no analytics; citation tracker delivered separately |
 
 ## What changed in this pass
@@ -164,8 +164,8 @@ the repository.
    URL-prefix property, submit /sitemap.xml, and request indexing for the home page, MCP guide, LLM
    context guide and the three comparisons. Then import the property into Bing Webmaster. The project
    Pages subpath means robots.txt at the host root is GitHub's; submit the sitemap explicitly.
-3. **MCP directories.** The official registry, Glama, M8ven and mcprush are live. **mcpservers.org**
-   received the free submission on 2026-12-02; it reviews within two weeks. **Smithery is no longer a viable
+3. **MCP directories.** The official registry, Glama, M8ven, mcprush and **mcpservers.org** are live.
+   The mcpservers.org free submission was approved on 2026-12-03. **Smithery is no longer a viable
    target:** the service is now part of Arcade and its CLI auth endpoint returns 404. **PulseMCP**
    submissions are paused and it will import the official registry automatically. **mcp.so** is a
    $39 paid placement; skip it unless a dofollow paid link is explicitly wanted.

@@ -16,6 +16,7 @@
     <a href="https://m8ven.ai/mcp/ankurhalder-codebase-snapshot-9hzkhs?s=readme"><img alt="M8ven Live: continuously verified" src="https://m8ven.ai/badge/mcp/ankurhalder-codebase-snapshot-9hzkhs?variant=verified"></a>
     <a href="https://glama.ai/mcp/servers/ankurhalder/codebase-snapshot"><img alt="Glama MCP server score" src="https://glama.ai/mcp/servers/ankurhalder/codebase-snapshot/badges/score.svg"></a>
     <a href="https://mcprush.com/to/codebase-snapshot-mcp?ref=badge"><img alt="Codebase Snapshot MCP on mcprush" src="https://mcprush.com/badge/codebase-snapshot-mcp/compact.svg"></a>
+    <a href="https://mcpservers.org/servers/ankurhalder/codebase-snapshot"><img alt="Listed on mcpservers.org" src="https://mcpservers.org/badge.svg"></a>
   </p>
 </div>
 
