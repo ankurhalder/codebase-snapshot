@@ -1,0 +1,20 @@
+{
+  "name": "codebase-snapshot",
+  "interface": {
+    "displayName": "Codebase Snapshot"
+  },
+  "plugins": [
+    {
+      "name": "codebase-snapshot-change-guard",
+      "source": {
+        "source": "local",
+        "path": "./agent-plugin"
+      },
+      "policy": {
+        "installation": "AVAILABLE",
+        "authentication": "ON_INSTALL"
+      },
+      "category": "Developer Tools"
+    }
+  ]
+}

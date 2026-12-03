@@ -33,6 +33,21 @@ tree in memory, overlay uncommitted edits, and never write into the repository. 
 review. TypeScript and JavaScript first, but also Python, Go, Rust, Java/Kotlin, C#/.NET, PHP,
 Ruby, C/C++, Vue, Svelte and Astro, without configuration.
 
+**Using an agent?** Install the plugin instead of wiring hooks by hand:
+
+```text
+/plugin marketplace add ankurhalder/codebase-snapshot
+/plugin install codebase-snapshot-change-guard@codebase-snapshot
+```
+
+Codex: `codex plugin marketplace add ankurhalder/codebase-snapshot`, then
+`codex plugin add codebase-snapshot-change-guard@codebase-snapshot`. Copilot CLI and Devin install
+the same package with one command: `copilot plugin install ankurhalder/codebase-snapshot:agent-plugin`
+and `devin plugins install ankurhalder/codebase-snapshot#agent-plugin`. The plugin installs the
+[Change Guard](https://ankurhalder.github.io/codebase-snapshot/guard.html) skill. In Claude Code it
+also wires the post-edit hook; Codex reads the skill and calls the guard when the change warrants
+it. It reports what an edit left untouched and stays silent when the change is complete.
+
 A **codebase snapshot** is not a copy of the repository: it is a bounded, indexed artefact — parts
 under a byte ceiling, a manifest that names every include and every skip, and a validator that can
 prove the bytes still match the tree. The [glossary](https://github.com/ankurhalder/codebase-snapshot/blob/main/docs/glossary.md)

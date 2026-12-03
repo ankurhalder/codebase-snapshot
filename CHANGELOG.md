@@ -39,6 +39,7 @@ deprecated with an explanatory message instead. `latest` has pointed at 0.9.0 si
 - New portable Agent Plugins 1.0 package under `agent-plugin/`: a `change-guard` skill, Claude and Copilot hook configs, and a pinned command. It calls the CLI instead of adding MCP tools, so it adds no tool-schema context until it has a gap to report.
 - New `docs/guard.md` and CLI reference entries. The command is in `describe`; the parser rejects `--hook` with `--paths`; `--max-chars` is bounded to 200-10000.
 - The hook text is capped at 1,200 characters by default. A clean check is one line in text mode and an empty object in hook mode. Tests cover consumers and tests, the Claude and Copilot response shapes, silence, and the character cap.
+- The plugin is listed in native marketplaces. `.claude-plugin`, `.qoder-plugin`, `.github/plugin` and `.agents/plugins` catalogs install it with native commands in Claude Code, Codex, Copilot, Qoder and Devin, with no file copying or JSON merging.
 
 ---
 

@@ -8,6 +8,45 @@ It is the in-loop companion to [impact](impact.md) and [brief](brief.md). Impact
 ask for; Change Guard is a check that can run on every edit and stay silent until it has something
 useful to say.
 
+## Install
+
+If your agent has a plugin marketplace, install Change Guard from this repository. There is no
+JSON to merge and no file to copy.
+
+**Claude Code**
+
+~~~text
+/plugin marketplace add ankurhalder/codebase-snapshot
+/plugin install codebase-snapshot-change-guard@codebase-snapshot
+~~~
+
+**Codex**
+
+~~~bash
+codex plugin marketplace add ankurhalder/codebase-snapshot
+codex plugin add codebase-snapshot-change-guard@codebase-snapshot
+~~~
+
+**Copilot CLI, Devin and Qoder**
+
+~~~bash
+copilot plugin install ankurhalder/codebase-snapshot:agent-plugin
+devin plugins install ankurhalder/codebase-snapshot#agent-plugin
+qoder plugins marketplace add ankurhalder/codebase-snapshot
+qoder plugins install codebase-snapshot-change-guard
+~~~
+
+Claude Code and Qoder install the `PostToolUse` hook together with the plugin; Copilot uses
+`com.github.copilot/hooks/hooks.json`; Codex and Devin install the skill, which calls the guard
+when the policy says to. A host without a marketplace can copy `~/.agents/skills/change-guard`
+and use the hook block below.
+
+The hook runs a pinned CLI, so the machine needs Node.js 18+ and `npx`:
+
+~~~bash
+npx -y codebase-snapshot@0.22.0 --version
+~~~
+
 ## Run it
 
 ~~~bash
@@ -44,6 +83,8 @@ When there is nothing to report, the response is `{}`. That is the point: a guar
 there is nothing wrong is a guard users disable.
 
 ### Claude Code
+
+The plugin install above already wires this hook. Use this block only for a manual setup.
 
 ~~~json
 {

@@ -3,7 +3,17 @@
   "name": "codebase-snapshot-change-guard",
   "version": "0.22.0",
   "description": "Check whether an agent's change is complete: untouched consumers, candidate tests, and affected routes, with a silent-by-default hook.",
-  "homepage": "https://ankurhalder.github.io/codebase-snapshot/",
+  "author": {
+    "name": "Ankur Halder"
+  },
+  "homepage": "https://ankurhalder.github.io/codebase-snapshot/guard.html",
   "repository": "https://github.com/ankurhalder/codebase-snapshot",
-  "license": "MIT"
+  "license": "MIT",
+  "keywords": [
+    "codebase",
+    "change-guard",
+    "impact",
+    "tests",
+    "agents"
+  ]
 }

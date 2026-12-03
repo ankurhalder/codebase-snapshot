@@ -1,0 +1,25 @@
+{
+  "name": "codebase-snapshot",
+  "owner": {
+    "name": "Ankur Halder",
+    "email": "ankur.halder12345@gmail.com"
+  },
+  "metadata": {
+    "description": "Agent plugins for codebase-snapshot: verify a change before declaring it done.",
+    "version": "0.22.0"
+  },
+  "plugins": [
+    {
+      "name": "codebase-snapshot-change-guard",
+      "source": "./agent-plugin",
+      "category": "development",
+      "tags": [
+        "guard",
+        "impact",
+        "tests",
+        "review"
+      ],
+      "strict": true
+    }
+  ]
+}
