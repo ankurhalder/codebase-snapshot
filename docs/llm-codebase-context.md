@@ -160,6 +160,9 @@ same questions honestly.
 
 ## Related
 
+- [Repo to LLM](repo-to-llm.md) — five approaches and when each fits.
+- [Codebase to Markdown](codebase-to-markdown.md) — conversion without silent truncation.
+- [Codebase prompt](codebase-prompt.md) — the instruction and evidence contract.
 - [How to feed a repository to Claude or ChatGPT](how-to-feed-a-repo-to-claude.md)
 - [How many tokens is a codebase?](codebase-token-budget.md)
 - [Budgeting LLM context](how-to-context-budget.md)

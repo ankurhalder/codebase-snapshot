@@ -217,6 +217,9 @@ context for the code that is being asked about.
 
 ## Related
 
+- [Repo to LLM](repo-to-llm.md) — the approach comparison behind this recipe.
+- [Codebase to Markdown](codebase-to-markdown.md) — the conversion and budget choices.
+- [Codebase prompt](codebase-prompt.md) — how to phrase the task and evidence.
 - [LLM codebase context](llm-codebase-context.md) — what context is and why a raw dump fails.
 - [MCP server for a codebase](mcp-server-for-codebase.md) — the live alternative when the client supports MCP.
 - [All documentation](contents.md) — every guide and reference.

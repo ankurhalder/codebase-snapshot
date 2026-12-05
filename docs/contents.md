@@ -36,6 +36,11 @@ Every page on this site, grouped by the job you are doing. If you are new, start
 
 ## Guides and concepts
 
+- [Repo to LLM](repo-to-llm.md) — five ways to give a model a repository, and when each one fits.
+- [Codebase to Markdown](codebase-to-markdown.md) — convert a repo without silent truncation or a
+  missing manifest.
+- [Codebase prompt](codebase-prompt.md) — task, constraints, line-numbered evidence and a
+  verification contract.
 - [LLM codebase context](llm-codebase-context.md) — what it is, why raw dumps fail, and the four
   practical approaches.
 - [How to feed a repository to Claude or ChatGPT](how-to-feed-a-repo-to-claude.md) — the end-to-end

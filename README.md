@@ -1,11 +1,10 @@
 <div align="center">
   <img src="https://raw.githubusercontent.com/ankurhalder/codebase-snapshot/main/docs/assets/favicon.svg" width="64" height="64" alt="codebase-snapshot">
 
-  <h1>codebase-snapshot</h1>
+  <h1>Codebase snapshot for AI agents</h1>
 
-  <p><b>Turn a codebase into LLM-ready context you can verify.</b><br>
-  Bounded, redacted snapshots with a manifest, plus live impact and review briefs —<br>
-  local, deterministic, and no native binary. A snapshot is still there when you need it.</p>
+  <p><b>codebase-snapshot</b> turns a repository into LLM-ready context you can verify.<br>
+  Bounded, redacted snapshots with a manifest, plus live impact and review briefs.</p>
 
   <p>
     <a href="https://www.npmjs.com/package/codebase-snapshot"><img alt="npm version" src="https://img.shields.io/npm/v/codebase-snapshot.svg"></a>
@@ -238,7 +237,7 @@ Everything an agent needs is available as data, and the tool can install its own
 ```bash
 npx codebase-snapshot describe --format json   # contract: workflow, options, exit codes
 npx codebase-snapshot skill --install          # into .agents, .claude and .cursor
-npx -y codebase-snapshot@0.22.2 mcp             # or serve it over MCP
+npx -y codebase-snapshot@0.22.3 mcp             # or serve it over MCP
 ```
 
 An agent told only "use `npx codebase-snapshot`" can read the contract, follow its ordered
@@ -322,6 +321,9 @@ others.
 | [MCP server](https://github.com/ankurhalder/codebase-snapshot/blob/main/docs/mcp.md) | 7 tools, resources, both protocol eras, modern HTTP conformance |
 | [MCP tools](https://github.com/ankurhalder/codebase-snapshot/blob/main/docs/tools.md) | Every tool schema and an example call |
 | [snapshot_context](https://github.com/ankurhalder/codebase-snapshot/blob/main/docs/answer.md) | One question, declaration spans or ranges, a hard token budget, hidden-text filtering and a verifiable receipt |
+| [Repo to LLM](https://github.com/ankurhalder/codebase-snapshot/blob/main/docs/repo-to-llm.md) | Five ways to give a model a repo |
+| [Codebase to Markdown](https://github.com/ankurhalder/codebase-snapshot/blob/main/docs/codebase-to-markdown.md) | Convert a repo without silent truncation |
+| [Codebase prompt](https://github.com/ankurhalder/codebase-snapshot/blob/main/docs/codebase-prompt.md) | Task, evidence and verification |
 | [Glossary](https://github.com/ankurhalder/codebase-snapshot/blob/main/docs/glossary.md) | Codebase snapshot, token budget, manifest, drift, MCP and agent experience |
 | [FAQ](https://github.com/ankurhalder/codebase-snapshot/blob/main/docs/faq.md) | Direct answers about MCP, tokens, secrets, CI and comparisons |
 | [All documentation](https://github.com/ankurhalder/codebase-snapshot/blob/main/docs/contents.md) | Every page, grouped by the job you are doing |

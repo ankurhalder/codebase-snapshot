@@ -56,6 +56,10 @@ const NPM_QUERIES = [
   { text: "ai snapshot", target: null },
   { text: "context engineering tool", target: null },
   { text: "token efficient codebase", target: null },
+  { text: "repo to llm", target: null },
+  { text: "codebase to markdown", target: null },
+  { text: "codebase prompt", target: null },
+  { text: "mcp codebase context", target: null },
 ];
 
 const GITHUB_QUERIES = [
@@ -63,6 +67,10 @@ const GITHUB_QUERIES = [
   { text: "codebase-snapshot", target: null },
   { text: "repo to llm", target: null },
   { text: "llm context codebase", target: null },
+  { text: "repo to llm", target: null },
+  { text: "codebase to markdown", target: null },
+  { text: "codebase prompt", target: null },
+  { text: "mcp codebase context", target: null },
 ];
 
 const WINDOW = 25;

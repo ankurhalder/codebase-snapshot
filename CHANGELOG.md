@@ -30,6 +30,18 @@ deprecated with an explanatory message instead. `latest` has pointed at 0.9.0 si
 
 ---
 
+## 0.22.3
+
+**SEO and discovery patch: query-owned guides, clearer titles and package metadata.**
+
+- New guides for [repo to LLM](repo-to-llm.md), [codebase to Markdown](codebase-to-markdown.md) and [codebase prompt](codebase-prompt.md). Each covers the query intent, the trade-offs and the commands, rather than restating the homepage.
+- The site title and description now lead with “Codebase snapshot for AI agents”; the new pages are in the site navigation, sitemap, llms.txt and docs index.
+- The README H1, npm description/keywords and GitHub repository description now name the target queries directly.
+- `seo-rank` tracks the new query set for npm and GitHub; the weekly workflow keeps the trend.
+- No runtime behavior changed.
+
+---
+
 ## 0.22.2
 
 **Line-targeted context, hidden-instruction filtering and verifiable receipts.**

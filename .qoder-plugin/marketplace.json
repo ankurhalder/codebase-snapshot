@@ -6,7 +6,7 @@
   },
   "metadata": {
     "description": "Agent plugins for codebase-snapshot: verify a change before declaring it done.",
-    "version": "0.22.2"
+    "version": "0.22.3"
   },
   "plugins": [
     {

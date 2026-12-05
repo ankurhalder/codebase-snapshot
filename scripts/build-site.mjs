@@ -133,7 +133,7 @@ export const REPO_NAME = REPO_SEGMENTS[1];
  * `og:site_name` and the JSON-LD publisher instead.
  */
 const TITLES = {
-  index: "codebase-snapshot — LLM-ready snapshots you can verify",
+  index: "Codebase snapshot for AI agents — repo to LLM context",
   install: "Install codebase-snapshot with npm, yarn, pnpm or bun",
   cli: "CLI reference: every command and option",
   configuration: "Configuration, byte budgets and the 25 project presets",
@@ -145,6 +145,9 @@ const TITLES = {
   mcp: "MCP server: serve a codebase to any AI client",
   troubleshooting: "Troubleshooting: every message and its one-line fix",
   "how-to-feed-a-repo-to-claude": "How to feed a whole codebase to ChatGPT, Claude or Cursor",
+  "repo-to-llm": "Repo to LLM: how to give a model the right code context",
+  "codebase-to-markdown": "Codebase to Markdown: turn a repo into LLM-ready context",
+  "codebase-prompt": "Codebase prompt: make one that fits and cites its evidence",
   "how-to-context-budget": "How to size an LLM context budget for a codebase",
   "stale-context-is-your-bug": "Stale LLM context is a bug: detect drift in a snapshot",
   "codebase-token-budget": "How many tokens is a codebase? The arithmetic",
@@ -182,8 +185,8 @@ const TITLES = {
  */
 const DESCRIPTIONS = {
   index:
-    "Turn a repository into LLM-ready parts under a hard byte budget, with a manifest that " +
-    "indexes every file and skip, and a validate command that fails on drift.",
+    "Turn a repo into token-budgeted Markdown for LLMs or MCP clients, with a manifest of every " +
+    "file and skip, line-numbered context and drift validation.",
   install:
     "Install with npm, yarn, pnpm or bun, or run it with npx. Node 18+. A global install gives " +
     "you the short `snapshot` command.",
@@ -256,6 +259,15 @@ const DESCRIPTIONS = {
   "how-to-feed-a-repo-to-claude":
     "Hand a whole codebase to ChatGPT, Claude or Cursor: generate a snapshot locally, pick a " +
     "budget that fits the window, and tell the model what it is reading.",
+  "repo-to-llm":
+    "Five ways to give a model a repository — raw paste, dump, RAG, repo map or snapshot — and " +
+    "which one fits a whole-repo handoff versus a single task.",
+  "codebase-to-markdown":
+    "Convert a repository to Markdown without silent truncation: budgeted parts, an indexed " +
+    "manifest, a task slice and the checks to run before trusting it.",
+  "codebase-prompt":
+    "A codebase prompt that fits: task, constraints, line-numbered evidence, an output contract " +
+    "and verification, with commands to build the evidence and keep it current.",
   "how-to-context-budget":
     "Choose maxPartBytes and largeFileBytes from the model's context window instead of from " +
     "taste, with the arithmetic spelled out.",
@@ -304,6 +316,9 @@ const ORDER = [
   "mcp",
   "troubleshooting",
   "how-to-feed-a-repo-to-claude",
+  "repo-to-llm",
+  "codebase-to-markdown",
+  "codebase-prompt",
   "how-to-context-budget",
   "stale-context-is-your-bug",
   "codebase-token-budget",
@@ -328,6 +343,9 @@ const LABELS = {
   mcp: "MCP server",
   troubleshooting: "Troubleshooting",
   "how-to-feed-a-repo-to-claude": "Feeding a repo to an LLM",
+  "repo-to-llm": "Repo to LLM",
+  "codebase-to-markdown": "Codebase to Markdown",
+  "codebase-prompt": "Codebase prompt",
   "how-to-context-budget": "Context budgeting",
   "stale-context-is-your-bug": "Stale context",
   "codebase-token-budget": "Token arithmetic",
