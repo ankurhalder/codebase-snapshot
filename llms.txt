@@ -22,6 +22,10 @@ longer matches it, which makes "is this context still current?" a checkable ques
 - [Configuration](https://github.com/ankurhalder/codebase-snapshot/blob/main/docs/configuration.md): every setting and default, the 25 project presets, byte budgets, artifacts, hooks, secret handling.
 - [Snapshot output](https://github.com/ankurhalder/codebase-snapshot/blob/main/docs/output.md): directory layout and the complete `manifest.json` schema.
 - [Impact reports](https://github.com/ankurhalder/codebase-snapshot/blob/main/docs/impact.md): `impact --diff` / `--paths`, the field contract, resolution rules and explicit limits.
+- [Repo to LLM](https://github.com/ankurhalder/codebase-snapshot/blob/main/docs/repo-to-llm.md): five ways to give a model a repository and which one fits a whole-repo handoff versus a task.
+- [Codebase to Markdown](https://github.com/ankurhalder/codebase-snapshot/blob/main/docs/codebase-to-markdown.md): conversion without silent truncation, with budgeted parts and a manifest.
+- [Codebase prompt](https://github.com/ankurhalder/codebase-snapshot/blob/main/docs/codebase-prompt.md): task, constraints, line-numbered evidence and a verification contract.
+- [Best codebase context tools](https://github.com/ankurhalder/codebase-snapshot/blob/main/docs/codebase-context-tools.md): Repomix, Gitingest, CodeNib, SigMap, riprewire, readfirst and codebase-snapshot compared by job.
 - [Troubleshooting](https://github.com/ankurhalder/codebase-snapshot/blob/main/docs/troubleshooting.md): every message the tool prints and what to do about it.
 - [Changelog](https://github.com/ankurhalder/codebase-snapshot/blob/main/CHANGELOG.md): release history, breaking changes.
 
