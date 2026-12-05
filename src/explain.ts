@@ -258,7 +258,13 @@ export function explainPath(config: ResolvedSnapshotConfig, target: string): Exp
     } else if (directoryExists) {
       // A directory is not a `files[]` entry, so it is absent from both lists by construction.
       // Report the directory as a whole, naming how many included files live below it.
-      const prefix = relative === "" ? "" : relative.replace(/\/+$/, "") + "/";
+      // Strip trailing slashes without a plus/dollar regular expression: CodeQL treats that
+      // pair on an attacker-controlled path as a polynomial-backtracking risk. A bounded scan is
+      // linear and has no engine state to blow up.
+      let prefixEnd = relative.length;
+      while (prefixEnd > 0 && relative.charCodeAt(prefixEnd - 1) === 47) prefixEnd -= 1;
+      const prefixPath = relative.slice(0, prefixEnd);
+      const prefix = prefixPath === "" ? "" : prefixPath + "/";
       const descendants = collection.files.filter((path) => path.startsWith(prefix));
       if (descendants.length > 0) {
         result.included = true;

@@ -1,7 +1,7 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "codebase-snapshot-change-guard",
-  "version": "0.22.4",
+  "version": "0.22.5",
   "description": "Check whether an agent's change is complete: untouched consumers, candidate tests, and affected routes, with a silent-by-default hook.",
   "author": {
     "name": "Ankur Halder"

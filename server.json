@@ -3,7 +3,7 @@
   "name": "io.github.ankurhalder/codebase-snapshot",
   "title": "codebase-snapshot",
   "description": "Verifiable secret-redacted codebase context, impact and tests for MCP agents (7 tools).",
-  "version": "0.22.4",
+  "version": "0.22.5",
   "websiteUrl": "https://ankurhalder.github.io/codebase-snapshot/",
   "repository": {
     "url": "https://github.com/ankurhalder/codebase-snapshot",
@@ -14,7 +14,7 @@
       "registryType": "npm",
       "registryBaseUrl": "https://registry.npmjs.org",
       "identifier": "codebase-snapshot",
-      "version": "0.22.4",
+      "version": "0.22.5",
       "runtimeHint": "npx",
       "packageArguments": [
         {

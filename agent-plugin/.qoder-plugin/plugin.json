@@ -1,7 +1,7 @@
 {
   "name": "codebase-snapshot-change-guard",
   "displayName": "Change Guard",
-  "version": "0.22.4",
+  "version": "0.22.5",
   "description": "Check whether a change is complete: untouched consumers, candidate tests, and affected routes. Runs after edits and stays silent when there is nothing to report.",
   "author": {
     "name": "Ankur Halder"

@@ -30,6 +30,16 @@ deprecated with an explanatory message instead. `latest` has pointed at 0.9.0 si
 
 ---
 
+## 0.22.5
+
+**Security fix for CodeQL code-scanning alert #39.**
+
+- `explain` no longer uses the `/\/+$/` regular expression to strip trailing slashes from a directory path. The replacement is a bounded trailing-character scan, so a path made of many slashes cannot trigger polynomial backtracking.
+- The directory-prefix explanation and its descendant count are unchanged. No API or output shape changed.
+- Added the fix under the existing `explain` directory tests; full verification is required before publishing.
+
+---
+
 ## 0.22.4
 
 **SEO discovery patch: comparison hub and a concrete distribution checklist.**
