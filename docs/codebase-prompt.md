@@ -94,4 +94,4 @@ That last point matters. A model that says “I did not see the route definition
 4. **No acceptance criteria.** “Done” is not defined.
 5. **No verification step.** The change is plausible, not checked.
 
-→ [Repo to LLM](repo-to-llm.md) · [Codebase to Markdown](codebase-to-markdown.md) · [Briefs](brief.md) · [snapshot_context](answer.md) · [How to feed a repo to Claude](how-to-feed-a-repo-to-claude.md)
+→ [Best codebase context tools](codebase-context-tools.md) · [Repo to LLM](repo-to-llm.md) · [Codebase to Markdown](codebase-to-markdown.md) · [Briefs](brief.md) · [snapshot_context](answer.md) · [How to feed a repo to Claude](how-to-feed-a-repo-to-claude.md)

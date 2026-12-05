@@ -30,6 +30,17 @@ deprecated with an explanatory message instead. `latest` has pointed at 0.9.0 si
 
 ---
 
+## 0.22.4
+
+**SEO discovery patch: comparison hub and a concrete distribution checklist.**
+
+- New [best codebase context tools](codebase-context-tools.md) comparison: Repomix, Gitingest, code2prompt, CodeNib, SigMap, riprewire, readfirst, ContextPacker and codebase-snapshot compared by job, not by feature checklist.
+- Linked the hub from the repo-to-LLM, codebase-to-Markdown and codebase-prompt guides, the docs index and site navigation.
+- Added `.github/SEO-CHECKLIST.md` with Search Console/Bing steps, target URLs, directory updates, backlink targets, weekly measurement and explicit don'ts.
+- No runtime behavior changed.
+
+---
+
 ## 0.22.3
 
 **SEO and discovery patch: query-owned guides, clearer titles and package metadata.**

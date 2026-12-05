@@ -51,7 +51,7 @@ Claude Code and Qoder wire the `PostToolUse` hook; Copilot uses
 guard when the policy says to. Confirm the pinned CLI resolves before installing:
 
 ~~~bash
-npx -y codebase-snapshot@0.22.3 --version
+npx -y codebase-snapshot@0.22.4 --version
 ~~~
 
 ## Safety

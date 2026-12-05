@@ -77,4 +77,4 @@ For a single question, prefer [a slice](slice.md) or the live [snapshot_context]
 - [ ] Read `incomplete[]` before trusting a file.
 - [ ] Validate before handing the snapshot to another model.
 
-→ [Generate a snapshot](cli.md) · [Token budgets](budget.md) · [Slices](slice.md) · [Compare with repomix](vs-repomix.md) · [Repo to LLM](repo-to-llm.md)
+→ [Generate a snapshot](cli.md) · [Token budgets](budget.md) · [Slices](slice.md) · [Compare codebase context tools](codebase-context-tools.md) · [Repo to LLM](repo-to-llm.md)

@@ -53,6 +53,8 @@ Every page on this site, grouped by the job you are doing. If you are new, start
 
 ## Comparisons
 
+- [Best codebase context tools](codebase-context-tools.md) — Repomix, Gitingest, CodeNib, SigMap,
+  riprewire, readfirst, ContextPacker and codebase-snapshot compared by job.
 - [vs repomix](vs-repomix.md) — two ways to pack a repository, and when repomix is the better fit.
 - [vs gitingest](vs-gitingest.md) — a CLI artefact versus a URL-to-text trick.
 - [vs code2prompt](vs-code2prompt.md) — a prompt versus an indexed artefact.

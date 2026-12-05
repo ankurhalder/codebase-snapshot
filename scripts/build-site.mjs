@@ -154,6 +154,7 @@ const TITLES = {
   "vs-repomix": "repomix alternative: codebase-snapshot compared",
   "vs-gitingest": "gitingest alternative: a verifiable CLI snapshot",
   "vs-code2prompt": "code2prompt alternative: artefact versus prompt",
+  "codebase-context-tools": "Best codebase context tools for AI agents: 2026 comparison",
   tools: "MCP tools for codebase context: 7 calls, 6 read-only",
   health: "Snapshot health: hashes, secrets and drift checks",
   serve: "Local snapshot server and MCP endpoint",
@@ -286,6 +287,9 @@ const DESCRIPTIONS = {
   "vs-code2prompt":
     "A code2prompt alternative for the payload, not the prompt: bounded parts plus an index that " +
     "can tell you when the code has moved.",
+  "codebase-context-tools":
+    "Repomix, Gitingest, CodeNib, SigMap, riprewire, readfirst and codebase-snapshot compared " +
+    "by job: packs, indexes, maps and portable task context.",
   contents:
     "Every codebase-snapshot guide, reference and comparison in one place, grouped by the task " +
     "you are doing.",
@@ -325,6 +329,7 @@ const ORDER = [
   "vs-repomix",
   "vs-gitingest",
   "vs-code2prompt",
+  "codebase-context-tools",
   "llm-codebase-context",
   "mcp-server-for-codebase",
   "glossary",
@@ -352,6 +357,7 @@ const LABELS = {
   "vs-repomix": "vs repomix",
   "vs-gitingest": "vs gitingest",
   "vs-code2prompt": "vs code2prompt",
+  "codebase-context-tools": "Codebase context tools",
   "llm-codebase-context": "LLM codebase context",
   "mcp-server-for-codebase": "MCP server for a codebase",
   glossary: "Glossary",

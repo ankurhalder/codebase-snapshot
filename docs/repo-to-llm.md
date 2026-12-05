@@ -69,4 +69,4 @@ Inside an MCP client, `snapshot_context` returns line-numbered evidence and `sna
 5. Run the tests the impact report names.
 6. Validate or regenerate before the next task.
 
-→ [Codebase to Markdown](codebase-to-markdown.md) · [Codebase prompt](codebase-prompt.md) · [LLM codebase context](llm-codebase-context.md) · [MCP server for a codebase](mcp-server-for-codebase.md) · [Briefs](brief.md)
+→ [Best codebase context tools](codebase-context-tools.md) · [Codebase to Markdown](codebase-to-markdown.md) · [Codebase prompt](codebase-prompt.md) · [LLM codebase context](llm-codebase-context.md) · [MCP server for a codebase](mcp-server-for-codebase.md) · [Briefs](brief.md)
