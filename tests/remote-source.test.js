@@ -12,7 +12,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import test from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { isPrivateHost, parseRemoteSource } from "../dist/index.js";
+import { cloneRepository, isPrivateHost, parseRemoteSource } from "../dist/index.js";
 
 test("a repository URL becomes host, owner, repo and ref", () => {
   const parsed = parseRemoteSource("https://github.com/owner/repo.git#main");
@@ -102,4 +102,52 @@ test("generate --remote records provenance and writes into the caller's director
   assert.match(manifest.source.commit, /^[0-9a-f]{40}$/);
   assert.equal(manifest.source.host, "file");
   assert.ok(fs.existsSync(path.join(workdir, "snap-out", "PROMPT.md")));
+});
+
+function localRepository(t) {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "remote-clone-"));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const source = path.join(root, "source");
+  fs.mkdirSync(path.join(source, "src"), { recursive: true });
+  fs.writeFileSync(path.join(source, "package.json"), '{"name":"r","version":"1.0.0"}\n');
+  fs.writeFileSync(path.join(source, "src", "a.ts"), "export const a = 1;\n");
+  const git = (args) => spawnSync("git", args, { cwd: source, encoding: "utf8" });
+  if (git(["init", "-q"]).status !== 0) return null;
+  git(["-c", "user.email=t@e.c", "-c", "user.name=T", "add", "-A"]);
+  git(["-c", "user.email=t@e.c", "-c", "user.name=T", "commit", "-q", "-m", "one"]);
+  const parsed = parseRemoteSource(pathToFileURL(source).href, { allowPrivate: true });
+  return parsed.ok ? parsed.source : null;
+}
+
+test("cloneRepository refuses a non-empty destination instead of deleting it", async (t) => {
+  const source = localRepository(t);
+  if (source === null) {
+    t.skip("git is not available");
+    return;
+  }
+  const dest = fs.mkdtempSync(path.join(os.tmpdir(), "remote-dest-"));
+  t.after(() => fs.rmSync(dest, { recursive: true, force: true }));
+  const sentinel = path.join(dest, "keep.txt");
+  fs.writeFileSync(sentinel, "do not delete\n");
+  await assert.rejects(
+    () => cloneRepository(source, { dest }),
+    /directory is not empty/
+  );
+  assert.equal(fs.readFileSync(sentinel, "utf8"), "do not delete\n");
+});
+
+test("a failed clone into an existing empty directory leaves it empty and intact", async (t) => {
+  const source = localRepository(t);
+  if (source === null) {
+    t.skip("git is not available");
+    return;
+  }
+  const dest = fs.mkdtempSync(path.join(os.tmpdir(), "remote-dest-"));
+  t.after(() => fs.rmSync(dest, { recursive: true, force: true }));
+  await assert.rejects(
+    () => cloneRepository(source, { dest, ref: "definitely-not-a-ref" }),
+    /git clone failed/
+  );
+  assert.equal(fs.existsSync(dest), true);
+  assert.deepEqual(fs.readdirSync(dest), []);
 });

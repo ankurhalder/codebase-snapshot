@@ -1,6 +1,7 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { stripJsonComments } from "../ast/structured.js";
+import { stripTrailingSlashes } from "../slashes.js";
 
 /**
  * Everything preset detection is allowed to look at.
@@ -219,14 +220,14 @@ function workspacePackageDirs(cwd: string, patterns: readonly string[]): string[
   const dirs = new Set<string>();
   for (const pattern of patterns) {
     if (dirs.size >= MAX_WORKSPACE_PACKAGES) break;
-    const cleaned = pattern.replace(/\\/g, "/").replace(/^\.\//, "").replace(/\/+$/, "");
+    const cleaned = stripTrailingSlashes(pattern.replace(/\\/g, "/").replace(/^\.\//, ""));
     if (cleaned === "") continue;
     const star = cleaned.indexOf("*");
     if (star === -1) {
       dirs.add(cleaned);
       continue;
     }
-    const parent = cleaned.slice(0, star).replace(/\/+$/, "");
+    const parent = stripTrailingSlashes(cleaned.slice(0, star));
     if (parent === "" || parent.includes("*")) continue;
     for (const child of childDirectories(cwd, parent)) {
       dirs.add(child);

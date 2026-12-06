@@ -4,6 +4,7 @@ import * as path from "node:path";
 import { spawn } from "node:child_process";
 import { lookup } from "node:dns/promises";
 import { fileURLToPath } from "node:url";
+import { stripLeadingAndTrailingSlashes, stripTrailingSlashes } from "../slashes.js";
 
 /**
  * Remote ingestion.
@@ -228,7 +229,7 @@ export function parseRemoteSource(input: string, options: { allowPrivate?: boole
         "network it runs on. Pass --allow-private to override, deliberately.",
     };
   }
-  const segments = url.pathname.replace(/^\/+|\/+$/g, "").split("/");
+  const segments = stripLeadingAndTrailingSlashes(url.pathname).split("/");
   if (segments.length < 2 || segments[0] === "" || segments[1] === "") {
     return { ok: false, message: "the URL must name a repository: https://host/owner/repo" };
   }
@@ -237,7 +238,7 @@ export function parseRemoteSource(input: string, options: { allowPrivate?: boole
     ok: true,
     source: {
       kind: "https",
-      url: url.origin + url.pathname.replace(/\.git$/, "").replace(/\/$/, ""),
+      url: url.origin + stripTrailingSlashes(url.pathname.replace(/\.git$/, "")),
       host: url.hostname,
       owner: segments[0],
       repo: segments[1].replace(/\.git$/, ""),
@@ -402,12 +403,26 @@ function gitEnvironment(token: string | null | undefined, host: string): NodeJS.
  * `git` is the only tool this product invokes, and it is invoked as an argument array with no
  * shell. A clone that fails says which command failed and why; it never leaves a half directory
  * that a later run might mistake for a snapshot.
+ *
+ * `dest` may be a new directory or an existing *empty* directory (the temporary directory the
+ * CLI creates). It refuses a non-empty directory instead of deleting it: this is a public API,
+ * and an option called `dest` must not silently turn into "recursively delete this path".
  */
 export async function cloneRepository(source: RemoteSource, options: CloneOptions): Promise<CloneResult> {
   const log = options.log ?? (() => {});
   const dest = path.resolve(options.dest);
-  fs.rmSync(dest, { recursive: true, force: true });
-  fs.mkdirSync(dest, { recursive: true });
+  const existed = fs.existsSync(dest);
+  if (existed) {
+    const stat = fs.lstatSync(dest);
+    if (!stat.isDirectory()) {
+      throw new Error("refusing to clone into " + dest + ": the path exists and is not a directory");
+    }
+    if (fs.readdirSync(dest).length > 0) {
+      throw new Error("refusing to clone into " + dest + ": the directory is not empty");
+    }
+  } else {
+    fs.mkdirSync(dest, { recursive: true });
+  }
 
   try {
   // A redirect is a second URL the public-host check never saw: a public HTTPS host could answer
@@ -473,11 +488,17 @@ export async function cloneRepository(source: RemoteSource, options: CloneOption
   };
   } catch (error) {
     // A failed shallow clone can still be hundreds of megabytes, and both callers treat a throw as
-    // the end of the run. The directory was created by this function and was empty before it, so
-    // deleting it on every failure is safe and is the only cleanup a caller would otherwise have
-    // to remember.
+    // the end of the run. Clean only what this call created: a directory it made disappears, while
+    // a caller's existing empty directory is emptied but kept. Never remove the directory itself
+    // when the caller supplied it -- that is the destructive behaviour this API refuses above.
     try {
-      fs.rmSync(dest, { recursive: true, force: true });
+      if (existed) {
+        for (const entry of fs.readdirSync(dest)) {
+          fs.rmSync(path.join(dest, entry), { recursive: true, force: true });
+        }
+      } else {
+        fs.rmSync(dest, { recursive: true, force: true });
+      }
     } catch {
       // The clone failure is the one that explains the run; a cleanup error must not mask it.
     }

@@ -104,7 +104,7 @@ Exit `0` when the snapshot passes its own integrity check, `1` when it does not.
 
 ```
 📸 Generating snapshot for: /path/to/repo
-   Branch: main (fallback) | Part budget: 300 KB | Generator: 0.22.6 (project dependency ^0.22.6)
+   Branch: main (fallback) | Part budget: 300 KB | Generator: 0.23.0 (project dependency ^0.23.0)
 
 ✅ Snapshot generated in 0.14s:
    - Tracked files: 121 included of 128 paths found — 7 skipped (default-ignore 5, binary 1, sensitive-file 1); every one is listed in snapshot/reports/audit.md
@@ -302,7 +302,7 @@ The whole first run in one command, with defaults and no prompts. This is the sa
 🚀 Setup for: /path/to/repo
 ✅ Created snapshot.config.json (preset: nextjs)
    Added npm scripts: snapshot, snapshot:validate
-   Added devDependency: codebase-snapshot ^0.22.6
+   Added devDependency: codebase-snapshot ^0.23.0
    Added to .gitignore: /snapshot/, /snapshot.tmp/
 ⏳ Installing dependencies…
 ✅ Installed dependencies (npm install, 2.1s)
@@ -354,7 +354,7 @@ It also has three side effects on files you own, and it says so when it does the
 ```
 ✅ Created snapshot.config.json (preset: node-lib)
    Added npm scripts: snapshot, snapshot:validate
-   Added devDependency: codebase-snapshot ^0.22.6
+   Added devDependency: codebase-snapshot ^0.23.0
    Added to .gitignore: /snapshot/, /snapshot.tmp/
 ```
 
@@ -504,8 +504,8 @@ agent](agent.md).
 Ask the npm registry whether a newer release exists, and print the version it compared against:
 
 ```bash
-npx codebase-snapshot@0.22.6 update          # is this build current? print the answer
-npx codebase-snapshot@0.22.6 update --format json
+npx codebase-snapshot@0.23.0 update          # is this build current? print the answer
+npx codebase-snapshot@0.23.0 update --format json
 ```
 
 ```text

@@ -699,7 +699,8 @@ const contextTool: ToolSpec = {
   title: "Assemble bounded task context",
   description:
     "Given a question, files or symbols, return the minimum redacted, line-numbered context within " +
-    "a hard token budget. planOnly returns the ranked reading plan. Read-only.",
+    "an estimated token budget. Token counts are approximate, not provider-exact; byte ceilings are " +
+    "hard. planOnly returns the ranked reading plan. Read-only.",
   inputSchema: {
     type: "object",
     properties: {

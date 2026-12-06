@@ -4,7 +4,7 @@
     "postToolUse": [
       {
         "type": "command",
-        "command": "npx -y codebase-snapshot@0.22.6 guard --hook copilot",
+        "command": "npx -y codebase-snapshot@0.23.0 guard --hook copilot",
         "timeoutSec": 10
       }
     ]

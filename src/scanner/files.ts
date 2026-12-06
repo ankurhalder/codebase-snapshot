@@ -8,6 +8,7 @@ import { REDACTION_MARKER, advanceStringIndex } from "../security/redact.js";
 import type { DiscoveryMode, SecretRule, SkipRecord } from "../types.js";
 import { verifySnapshotSignature } from "../signing.js";
 import { GENERATOR_NAME, SCHEMA_VERSION } from "../version.js";
+import { stripTrailingSlashes } from "../slashes.js";
 
 export interface GitInfo {
   branch: string;
@@ -596,7 +597,7 @@ export function globToRegExp(glob: string): RegExp {
     );
   }
 
-  const normalized = glob.replace(/\\/g, "/").replace(/^\.\//, "").replace(/\/+$/, "");
+  const normalized = stripTrailingSlashes(glob.replace(/\\/g, "/").replace(/^\.\//, ""));
   const anchored = normalized.startsWith("/");
   const body = anchored ? normalized.slice(1) : normalized;
 
@@ -706,7 +707,7 @@ function findClosing(body: string, start: number, open: string, close: string): 
  */
 export function matchesExclude(relativePath: string, pattern: string): boolean {
   const posixPath = relativePath.replace(/\\/g, "/");
-  const cleaned = pattern.replace(/\\/g, "/").replace(/^\.\//, "").replace(/\/+$/, "").trim();
+  const cleaned = stripTrailingSlashes(pattern.replace(/\\/g, "/").replace(/^\.\//, "")).trim();
   if (!cleaned) return false;
 
   if (/[*?{[]/.test(cleaned)) {
@@ -985,7 +986,7 @@ const DEFAULT_TOOL_DIR_NAMES: readonly string[] = ["snapshot"];
 function toolDirNamesFor(toolOwnedPaths: Iterable<string>): string[] {
   const names = new Set(DEFAULT_TOOL_DIR_NAMES);
   for (const entry of toolOwnedPaths) {
-    const base = entry.replace(/\\/g, "/").replace(/\/+$/, "").split("/").pop();
+    const base = stripTrailingSlashes(entry.replace(/\\/g, "/")).split("/").pop();
     if (base !== undefined && base.length > 0) names.add(base);
   }
   return [...names];
@@ -1515,7 +1516,7 @@ function listGitCandidates(
   // manifest can account for every file that exists but was not emitted.
   const known = new Set(candidates);
   for (const ignoredPath of listIgnoredPaths(cwd)) {
-    const trimmed = ignoredPath.replace(/\/+$/, "");
+    const trimmed = stripTrailingSlashes(ignoredPath);
     if (known.has(trimmed) || known.has(ignoredPath)) continue;
     const ownership = isToolOwned(trimmed);
     if (ownership === "reserved") continue;

@@ -38,7 +38,7 @@ when the command exits; `--keep-clone` keeps it and prints the path.
 | URLs with a username or password | Credentials in a URL end up in argv, shell history and logs. Use `GITHUB_TOKEN`. |
 | Loopback, `10/8`, `172.16/12`, `192.168/16`, `169.254/16` (cloud metadata), CGNAT, `fe80::/10`, `fc00::/7` | A repository URL must not become a way to read the local network. |
 | A host that resolves to any private address | DNS is checked after the literal check, because `repo.example.com` can point at 127.0.0.1. |
-| A clone larger than 1 GB | The scan is text; a checkout that large is not a snapshot anyone reads. |
+| A clone larger than 1 GB | Enforced **after** `git clone` returns: it bounds what is scanned, not what is downloaded. A large checkout can consume temporary disk before the refusal. |
 | `file:` URLs | A local directory is not a remote. `--allow-private` is the explicit override, for air-gapped mirrors and tests. |
 
 `--allow-private` exists because "I know what I am doing" is a real answer. It is not a default.
@@ -58,3 +58,10 @@ A clone may contain `snapshot.config.ts`, and a config can run code. A repositor
 is not a repository you trust, so `--remote` always runs on the defaults — the same rule the MCP
 server and the web UI follow. If you want the fetched project's config applied, clone it yourself,
 read the config, and run the CLI there.
+
+## Library API
+
+`cloneRepository(source, { dest })` clones into a **new or empty** directory. It refuses a
+non-empty destination rather than deleting it, and on failure it removes only the files it created;
+a caller-supplied empty directory is kept. The CLI and the browser page pass a fresh temporary
+directory, so their behaviour is unchanged.

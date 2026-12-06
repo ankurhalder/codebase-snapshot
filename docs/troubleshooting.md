@@ -399,8 +399,9 @@ URL. Private repositories are reached with `GITHUB_TOKEN` in the environment, ne
 
 ### `the clone is larger than 1 GB (…)`
 
-The shallow clone passed the 1 GB cap and was discarded rather than scanned. Point at a smaller
-repository, or scan a local checkout.
+The shallow clone passed the 1 GB cap and was discarded rather than scanned. This is a
+**post-download acceptance limit**, not a hard download ceiling: the checkout can consume temporary
+disk before it is refused. Point at a smaller repository, or scan a local checkout.
 
 ### `This snapshot has no reports/log.md`
 

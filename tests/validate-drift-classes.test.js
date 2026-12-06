@@ -104,6 +104,17 @@ test("M2: an unreadable file is reported as unreadable, not deleted", (t) => {
     }
   }
 
+  if (denied) {
+    try {
+      fs.readFileSync(target);
+      // Root, or a platform that ignores the mode: the file is still readable, so the trigger is
+      // not present. Skipping is honest; proceeding would assert a state the host never created.
+      denied = false;
+    } catch {
+      // Expected: the file is now unreadable.
+    }
+  }
+
   try {
     if (!denied) {
       t.skip("this host will not let the test make a file unreadable");

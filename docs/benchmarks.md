@@ -8,14 +8,15 @@ anyone can run:
 node scripts/benchmark.mjs /path/to/repo "the question to slice for"
 ```
 
-The run below used the default question, on this repository at **0.21.0 on 2026-11-30**: 221 files,
-764,225 estimated tokens in full.
+The run below used the default question, on this repository at **0.22.6 on 2026-12-06** (before
+the 0.23.0 API-safety changes): 243 files,
+810,120 estimated tokens in full.
 
 | Mode | Files | Parts | Tokens | vs full | Time |
 | :-- | --: | --: | --: | --: | --: |
-| full | 221 | 9 | 764,225 | 100% | 2.05 s |
-| slice | 7 | 1 | 63,983 | 8.4% | 1.68 s |
-| budget (30,000) | 22 | 1 | 36,005 | 4.7% | 1.69 s |
+| full | 243 | 9 | 810,120 | 100% | 2.21 s |
+| slice | 9 | 1 | 36,418 | 4.5% | 1.65 s |
+| budget (30,000) | 22 | 1 | 35,982 | 4.4% | 1.72 s |
 
 ## What the columns mean
 
@@ -31,9 +32,9 @@ The run below used the default question, on this repository at **0.21.0 on 2026-
 
 1. **The full snapshot is usually too large to paste.** Under a million tokens for this repository is
    typical for a mature codebase; a 200k-token window cannot hold it.
-2. **A slice is two orders of magnitude smaller and still coherent**: four files that the planner
-   judged relevant, with their bodies intact.
-3. **A budget is the "fit the window" answer**: 21 whole files at 3.7% of the tokens, chosen by entry
+2. **A slice is about 22x smaller and still coherent**: nine files that the planner judged
+   relevant, with their bodies intact.
+3. **A budget is the "fit the window" answer**: 22 whole files at 4.4% of the tokens, chosen by entry
    point, importer count and layer rather than by alphabetical order.
 4. **Generation is not the bottleneck.** All three modes take about the same time; the saving is in
    what gets written, not in what gets read.
@@ -48,9 +49,9 @@ node scripts/benchmark-suite.mjs <url> ...    # your own list
 
 Each repository is cloned shallow into a scratch directory, packed by all three tools, and the
 clone is deleted. A repository that cannot be cloned is reported as skipped with the reason, never
-dropped from the table. Measured at **0.21.0 on 2026-11-30**, with repomix 1.19.0 and gitingest from
-PyPI. The shape held; small file-count differences are policy (notably bounded previews), not
-scanner drift.
+dropped from the table. These are the **historical 0.21.0 baseline, measured on 2026-11-30**, with
+repomix 1.19.0 and gitingest from PyPI — not a current 0.22.6 run. The shape held; small file-count
+differences are policy (notably bounded previews), not scanner drift.
 
 | Repository | Ours files | Ours tokens | repomix tokens | repomix / ours | gitingest bytes |
 | :-- | --: | --: | --: | --: | --: |
@@ -69,15 +70,15 @@ Read it carefully:
 
 - **The ratio is not a contest.** Our manifest estimate weighs word runs, punctuation and
   newlines; the byte-based budget planner uses one token per four bytes; repomix uses a tokenizer.
-  Across nine repositories the two land within about plus or minus 30%, which is what two
-  reasonable estimates of the same text do.
+  Eight of the ten repositories land within about plus or minus 30%. requests at 1.80 is the
+  genuine outlier; minimatch is a policy difference, not an estimate difference.
 - **minimatch is the exception, and it is a policy difference, not an estimate.** That repository
   carries five benchmark fixtures of 20 to 25 MB of JSON. repomix emits them (64.8M tokens); our
   large-file rule emits a bounded preview and records the omission, so the pack stays 303,508 tokens.
   A pack that will not fit in a context window has not helped the reader, however complete it is.
 - **gitingest publishes no token count**, so its column is the size of its one-document digest.
-- **File counts agree within one or two** everywhere except minimatch, where our preview keeps the
-  files and repomix keeps their bytes.
+- **Our file count is the bounded-preview count**, not a claim that the two tools select the same
+  files. The per-repository totals above are the only file-count comparison in this table.
 
 The point of ten repositories is not a leaderboard; it is that the shape holds outside the
 repository the tool was written in.
@@ -98,8 +99,9 @@ node scripts/compare.mjs --repomix      # add --json for machine-readable output
 ```
 
 repomix is fetched through `npx` at run time and gitingest through `python -m gitingest`;
-neither is a dependency of this package. Measured on this repository at **0.21.0 on 2026-11-30**,
-repomix 1.19.0, gitingest from PyPI, same machine:
+neither is a dependency of this package. This head-to-head is the **historical 0.21.0 baseline**
+measured on 2026-11-30 (repomix 1.19.0, gitingest from PyPI, same machine); the local table at the
+top is the 0.22.6 run.
 
 | Tool / mode | Files | Content bytes | Tokens | vs full | Time |
 | :-- | --: | --: | --: | --: | --: |
@@ -120,11 +122,12 @@ Read that honestly:
 - **Our pack is smaller in bytes** (2.55 MB of file content against repomix's 4.25 MB of output,
   which includes its own wrappers), and gitingest's digest is larger still at 3.85 MB.
 - **The modes are what the other tool does not have.** repomix packs the repository; a slice and a
-  budget are the same snapshot narrowed after scanning, at 8.4% and 4.7% of our full tokens.
+  budget are the same snapshot narrowed after scanning, at 4.5% and 4.4% of our full tokens in the
+  current local run above.
 - **gitingest publishes no token count at all.** The harness reports its digest size and says so.
   Its output is one flat document with a tree and a separator per file, which is why a byte
   comparison is the only honest one.
 
 The same caveats apply to any comparison: different ignore rules, different wrappers, different
 tokenizers. What is comparable is the shape — full packs are too large for a context window, and a
-selection is one to two orders of magnitude smaller.
+selection is roughly one order of magnitude smaller (4.5% of full tokens on this repository).

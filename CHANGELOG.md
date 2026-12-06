@@ -30,6 +30,33 @@ deprecated with an explanatory message instead. `latest` has pointed at 0.9.0 si
 
 ---
 
+## 0.23.0
+
+**Security and API-safety line: the audit fixes, batched instead of another 0.22 patch.**
+
+This is a breaking release for one public API and a security hardening release for the rest.
+
+- **Breaking — `cloneRepository()` no longer deletes its destination.** A non-empty `dest` is
+  refused instead of recursively removed; an existing empty directory is accepted and kept on
+  failure. The CLI and browser callers already pass a fresh temporary directory, so their behaviour
+  is unchanged. External callers must pass a new or empty directory, or create one with
+  `makeCloneDirectory()`.
+- **All trailing-slash regular expressions are gone.** The CodeQL #39 fix patched `explain`; the
+  same trailing-slash pattern remained in ten other call sites. They now use a linear
+  `stripTrailingSlashes` / `stripLeadingAndTrailingSlashes` helper, with no regex backtracking on
+  attacker-controlled paths or ignore patterns.
+- **Root permission tests are honest.** A test that chmods a file or output directory now probes
+  whether the host actually enforces the mode and skips instead of failing as root.
+- **Benchmark document corrected.** Current 0.22.6 numbers replace the stale 0.21.0 local table;
+  the ten-repository and head-to-head tables are labelled as the historical 0.21.0 baseline; the
+  slice/budget file counts, percentages and "orders of magnitude" claims now match the tables.
+- **Remote limits described accurately.** The 1 GB check is documented as a post-download
+  acceptance limit, not a hard disk cap. DNS rebinding remains the documented residual risk.
+- **Token estimates described accurately.** `snapshot_context` says estimated, not hard, tokens;
+  byte ceilings remain the hard bound.
+
+---
+
 ## 0.22.6
 
 **README trust signal: Socket supply-chain badge.**

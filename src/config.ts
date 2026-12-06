@@ -17,6 +17,7 @@ import {
 import { DEFAULT_SECRET_PATTERNS } from "./security/patterns.js";
 import { compileSecretRules } from "./security/redact.js";
 import { unsafeRegExpReason } from "./security/regex.js";
+import { stripTrailingSlashes } from "./slashes.js";
 import { bytesForTokens } from "./tokenize.js";
 import type {
   ByteSize,
@@ -2007,7 +2008,7 @@ export function matchRule(
     if (!pattern) return false;
 
     if (pattern.endsWith("/**")) {
-      const prefix = pattern.slice(0, -3).replace(/\/+$/, "");
+      const prefix = stripTrailingSlashes(pattern.slice(0, -3));
       // A literal prefix gets exact path-boundary semantics. A prefix that
       // itself contains glob characters (e.g. `**/features/**`) must fall
       // through to the glob matcher instead.

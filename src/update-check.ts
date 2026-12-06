@@ -23,6 +23,7 @@ import * as http from "node:http";
 import * as https from "node:https";
 import * as os from "node:os";
 import * as path from "node:path";
+import { stripTrailingSlashes } from "./slashes.js";
 
 /** The one endpoint this package will ever request. */
 export const PACKAGE_LATEST_URL = "https://registry.npmjs.org/codebase-snapshot/latest";
@@ -80,7 +81,7 @@ export function installKind(
   scriptPath: string = process.argv[1] ?? "",
   cwd: string = process.cwd()
 ): InstallKind {
-  const normalise = (value: string): string => value.replace(/\\/g, "/").replace(/\/+$/, "");
+  const normalise = (value: string): string => stripTrailingSlashes(value.replace(/\\/g, "/"));
   const script = normalise(scriptPath);
   if (script === "") return "global";
   // Windows paths are case-insensitive, so the comparison is too.

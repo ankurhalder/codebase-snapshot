@@ -1,5 +1,6 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
+import { stripLeadingAndTrailingSlashes } from "./slashes.js";
 
 export interface GitignoreUpdate {
   /** The entries this call appended, in the order written. */
@@ -80,7 +81,7 @@ function canonicalIgnorePattern(line: string): string {
   const trimmed = line.trim();
   if (trimmed.length === 0 || trimmed.startsWith("#")) return trimmed;
   const negated = trimmed.startsWith("!");
-  const body = (negated ? trimmed.slice(1) : trimmed).replace(/^\/+/, "").replace(/\/+$/, "");
+  const body = stripLeadingAndTrailingSlashes(negated ? trimmed.slice(1) : trimmed);
   return `${negated ? "!" : ""}${body}`;
 }
 

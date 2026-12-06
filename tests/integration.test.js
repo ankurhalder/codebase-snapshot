@@ -839,7 +839,8 @@ test("the all-artifacts-disabled warning names what is actually written", () => 
 // `fs.chmod` cannot revoke write access on Windows, so this one is POSIX-only.
 test(
   "a read-only output directory is replaced, and the backup it leaves is reported",
-  { skip: process.platform === "win32" },
+  // Root ignores the mode bits, so a 0500 directory is still writable and the backup is removed.
+  { skip: process.platform === "win32" || process.getuid?.() === 0 },
   () => {
     // What this used to assert — exit 1 and "permission denied" — was the *rollback* talking: the
     // old snapshot was restored and the run failed, because removing the backup happened inside the

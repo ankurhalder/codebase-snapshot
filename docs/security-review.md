@@ -100,7 +100,9 @@ built-in defaults decide what that run scans.
 - **Shallow clone** into a temp directory removed on exit; the token reaches git through the
   environment (`http.extraheader` via `GIT_CONFIG_*`), never argv, and never enters the manifest.
   A clone that fails or exceeds 1 GB is removed before the error is rethrown.
-- A clone larger than 1 GB is refused before scanning.
+- A clone larger than 1 GB is refused **after it finishes downloading and before scanning**. The
+  limit protects the scan, not the temporary disk: a hostile repository can consume space up to
+  the clone timeout.
 
 ### Signing
 
