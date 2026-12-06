@@ -94,6 +94,15 @@ const DIRTY_FILES = new Set(
 );
 
 const DATE_CACHE = new Map();
+
+/** A git ISO date as a UTC calendar day. `%cs` was the committer's local day, which can be
+ * tomorrow in UTC and makes the sitemap look like it has a future lastmod. */
+function utcDate(value) {
+  if (!value) return "";
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? "" : date.toISOString().slice(0, 10);
+}
+
 function datesFor(slug) {
   const relative = SOURCE_FILE.get(slug);
   if (relative === undefined) return { published: "2026-01-01", modified: "2026-01-01" };
@@ -103,9 +112,11 @@ function datesFor(slug) {
   const dirty = DIRTY_FILES.has(relative) || DIRTY_FILES.has(relative.replace(/\\/g, "/"));
   const modified = dirty
     ? fs.statSync(absolute).mtime.toISOString().slice(0, 10)
-    : gitOutput(["log", "-1", "--format=%cs", "--", relative]) ||
+    : utcDate(gitOutput(["log", "-1", "--format=%cI", "--", relative])) ||
       fs.statSync(absolute).mtime.toISOString().slice(0, 10);
-  const first = gitOutput(["log", "--reverse", "--format=%cs", "--", relative]).split("\n")[0];
+  const first = utcDate(
+    gitOutput(["log", "--reverse", "--format=%cI", "--", relative]).split("\n")[0]
+  );
   const result = { published: first || modified, modified };
   DATE_CACHE.set(relative, result);
   return result;
