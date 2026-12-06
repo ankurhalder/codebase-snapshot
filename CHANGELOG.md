@@ -30,6 +30,15 @@ deprecated with an explanatory message instead. `latest` has pointed at 0.9.0 si
 
 ---
 
+## 0.22.6
+
+**README trust signal: Socket supply-chain badge.**
+
+- Added the Socket supply-chain score badge to the README badge row, linking to the public package analysis.
+- Trimmed the quick-start prose to keep the README inside its word budget. No runtime or API change.
+
+---
+
 ## 0.22.5
 
 **Security fix for CodeQL code-scanning alert #39.**

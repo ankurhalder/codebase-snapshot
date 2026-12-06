@@ -67,8 +67,8 @@ After=network.target
 Type=oneshot
 User=deploy
 WorkingDirectory=/srv/app
-ExecStart=/usr/bin/npx -y codebase-snapshot@0.22.5 generate --cwd /srv/app
-ExecStartPost=/usr/bin/npx -y codebase-snapshot@0.22.5 validate --cwd /srv/app
+ExecStart=/usr/bin/npx -y codebase-snapshot@0.22.6 generate --cwd /srv/app
+ExecStartPost=/usr/bin/npx -y codebase-snapshot@0.22.6 validate --cwd /srv/app
 ```
 
 ```ini

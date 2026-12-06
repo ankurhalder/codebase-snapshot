@@ -44,7 +44,7 @@ and use the hook block below.
 The hook runs a pinned CLI, so the machine needs Node.js 18+ and `npx`:
 
 ~~~bash
-npx -y codebase-snapshot@0.22.5 --version
+npx -y codebase-snapshot@0.22.6 --version
 ~~~
 
 ## Run it
@@ -101,7 +101,7 @@ The plugin install above already wires this hook. Use this block only for a manu
         "hooks": [
           {
             "type": "command",
-            "command": "npx -y codebase-snapshot@0.22.5 guard --hook claude",
+            "command": "npx -y codebase-snapshot@0.22.6 guard --hook claude",
             "timeout": 10
           }
         ]
@@ -120,7 +120,7 @@ The plugin install above already wires this hook. Use this block only for a manu
     "postToolUse": [
       {
         "type": "command",
-        "command": "npx -y codebase-snapshot@0.22.5 guard --hook copilot",
+        "command": "npx -y codebase-snapshot@0.22.6 guard --hook copilot",
         "timeoutSec": 10
       }
     ]
@@ -139,7 +139,7 @@ The plugin install above already wires this hook. Use this block only for a manu
         "hooks": [
           {
             "type": "command",
-            "command": "npx -y codebase-snapshot@0.22.5 guard --hook codex",
+            "command": "npx -y codebase-snapshot@0.22.6 guard --hook codex",
             "timeout": 10
           }
         ]

@@ -8,6 +8,7 @@
 
   <p>
     <a href="https://www.npmjs.com/package/codebase-snapshot"><img alt="npm version" src="https://img.shields.io/npm/v/codebase-snapshot.svg"></a>
+    <a href="https://socket.dev/npm/package/codebase-snapshot"><img alt="Socket supply chain security score" src="https://badge.socket.dev/npm/package/codebase-snapshot"></a>
     <a href="https://github.com/ankurhalder/codebase-snapshot/actions/workflows/pr.yml"><img alt="verify" src="https://img.shields.io/github/actions/workflow/status/ankurhalder/codebase-snapshot/pr.yml?label=verify"></a>
     <a href="#license"><img alt="license: MIT" src="https://img.shields.io/badge/license-MIT-blue.svg"></a>
     <a href="https://nodejs.org"><img alt="node: 18 or newer" src="https://img.shields.io/badge/node-%3E%3D18-brightgreen.svg"></a>
@@ -26,11 +27,10 @@ npx codebase-snapshot brief "how does auth work?" --copy
 npx codebase-snapshot generate             # persist a shareable snapshot when you need one
 ```
 
-The first three work in a fresh clone: no snapshot, no config, no install. They index the working
-tree in memory, overlay uncommitted edits, and never write into the repository. The last writes
-`./snapshot/` — a directory you can drop into a chat, a prompt, a RAG pipeline or a repository
-review. TypeScript and JavaScript first, but also Python, Go, Rust, Java/Kotlin, C#/.NET, PHP,
-Ruby, C/C++, Vue, Svelte and Astro, without configuration.
+The first three need no snapshot, config or install. They index the tree in
+memory, overlay edits, and never write to the repository. The last writes `./snapshot/` — a
+directory you can drop into a chat, a prompt, a RAG pipeline or a repository review. TypeScript and
+JavaScript first, plus Python, Go, Rust, Java/Kotlin, C#/.NET, PHP, Ruby, C/C++, Vue, Svelte and Astro.
 
 **Using an agent?** Install the plugin instead of wiring hooks by hand:
 
@@ -237,7 +237,7 @@ Everything an agent needs is available as data, and the tool can install its own
 ```bash
 npx codebase-snapshot describe --format json   # contract: workflow, options, exit codes
 npx codebase-snapshot skill --install          # into .agents, .claude and .cursor
-npx -y codebase-snapshot@0.22.5 mcp             # or serve it over MCP
+npx -y codebase-snapshot@0.22.6 mcp             # or serve it over MCP
 ```
 
 An agent told only "use `npx codebase-snapshot`" can read the contract, follow its ordered
