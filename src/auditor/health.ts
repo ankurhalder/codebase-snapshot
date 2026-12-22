@@ -12,9 +12,13 @@ import {
 import { estimateTokens } from "../tokenize.js";
 import { describeManifestShapeProblem } from "../validator/validate.js";
 import { SIGNATURE_FILE, verifySnapshotSignature } from "../signing.js";
-import { findSection, parsePartSections, type PartSection } from "../partitioner/part-format.js";
+import {
+  checkPartBodies,
+  findSection,
+  parsePartSections,
+  type PartSection,
+} from "../partitioner/part-format.js";
 import { anchorForPath, displayPath, emittedBody } from "../partitioner/chunker.js";
-import { countBodyLines } from "../partitioner/preview.js";
 import { decodeText } from "../scanner/binary.js";
 import { readConfinedBytes, readConfinedText } from "../security/confine.js";
 import { escapeControls } from "../terminal.js";
@@ -1056,37 +1060,19 @@ export function auditSnapshot(options: HealthOptions): HealthReport {
   // place that claim can be checked, and a part whose section is shorter than the manifest says
   // is a snapshot that under-delivers while its hashes still agree. One parse per part, reused by
   // the section, pack and replay checks below, then every file in it is looked up by anchor.
-  const bodyProblems: string[] = [];
-  let bodiesChecked = 0;
-  for (const part of manifest.parts) {
-    const sections = partSections.get(part.filename);
-    if (sections === undefined) continue;
-    for (const file of manifest.files) {
-      if (file.part !== part.filename) continue;
-      const section = findSection(sections, file.relativePath);
-      if (section === null) {
-        bodyProblems.push(file.relativePath + " has no section in " + part.filename);
-        continue;
-      }
-      bodyByPath.set(file.relativePath, section.body);
-      bodiesChecked += 1;
-      const bytes = Buffer.byteLength(section.body, "utf8");
-      // The body keeps a trailing newline only when the source ended with a blank line: the
-      // closing newline is dropped by `emittedBody`, so a remaining one *is* that blank line.
-      const bodyLines = countBodyLines(section.body);
-      if (bytes !== file.includedBytes) {
-        bodyProblems.push(file.relativePath + ": manifest says " + file.includedBytes + " B, part holds " + bytes + " B");
-      } else if (bodyLines !== file.includedLines) {
-        bodyProblems.push(file.relativePath + ": manifest says " + file.includedLines + " line(s), part holds " + bodyLines);
-      }
-    }
-  }
+  const bodyCheck = checkPartBodies(
+    manifest.files,
+    manifest.parts
+      .filter((part) => partTexts.has(part.filename))
+      .map((part) => ({ filename: part.filename, markdown: partTexts.get(part.filename) as string }))
+  );
+  for (const [relativePath, body] of bodyCheck.bodyByPath) bodyByPath.set(relativePath, body);
   checks.push(
-    bodyProblems.length === 0
+    bodyCheck.problems.length === 0
       ? check("pipeline.bodies", "Every file body matches the manifest accounting", "critical", "pass",
-          bodiesChecked + " file body/bodies match their recorded bytes and lines.")
+          bodyCheck.checked + " file body/bodies match their recorded bytes and lines.")
       : check("pipeline.bodies", "Every file body matches the manifest accounting", "critical", "fail",
-          bodyProblems.length + " file(s) disagree: " + sample(bodyProblems))
+          bodyCheck.problems.length + " file(s) disagree: " + sample(bodyCheck.problems))
   );
 
   // A section that sits under the wrong heading, or a part whose declared count is not the number

@@ -96,20 +96,22 @@ leaves nothing behind. Create scratch trees with `makeTempDir(t, prefix)` from
 `tests/helpers/temp.js` so the test's own `t.after` removes them.
 
 `scripts/lint.mjs` enforces LF endings, no `any` in `src`, console usage only in
-`src/cli.ts`/`src/bin.ts`/`scripts/`, and comment/formatting rules. `npm run verify` is
-lint + typecheck + tests + a tarball check, and is exactly what the publish workflow runs
-before it uploads — there is no separate CI matrix to wait for.
+`src/cli.ts`/`src/bin.ts`/`scripts/`, and comment/formatting rules. `npm run verify` is the
+full release gate: read its definition in `package.json` rather than a copy of it here — it
+chains `check`, the workflow check, `sync-docs --check`, the site build and its link/audit
+checks, `readme-lint` and `pack-check`.
 
 **Windows note.** The repository ships `.gitattributes` with `eol=lf`; a checkout with
 `core.autocrlf=true` will otherwise fail the lint rule on untouched files.
 
 ## Versions
 
-**The current line is `0.22.x`.** `0.21.0` is the breaking milestone that replaces the 27-tool MCP
-surface with seven focused tools and makes `impact` and `brief` usable without a prior `generate`.
-Every change ships as its own version — `0.22.0`, `0.22.1`, and so on. The number is not the
-promise; the changelog entry is. Never `1.0.0`. `sync-docs` keeps every marked surface at the same
-value, and `pack-check` fails when the lockfile disagrees.
+**The current line is the one `package.json` declares**; `PUBLISHED` records what the registry
+carries. `0.21.0` was the breaking milestone that replaced the 27-tool MCP surface with seven
+focused tools and made `impact` and `brief` usable without a prior `generate`. Every change ships
+as its own version — `0.22.0`, `0.22.1`, `0.23.0`, and so on. The number is not the promise; the
+changelog entry is. Never `1.0.0`. `sync-docs` keeps every marked surface at the same value, and
+`pack-check` fails when the lockfile disagrees.
 
 Tags are created for every version, and `main` carries every commit. **npm publication normally
 happens only at `x.y.0`** (`0.13.0`, `0.14.0`, …): the registry stays clean while the repository

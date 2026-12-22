@@ -10,9 +10,9 @@ This package started its public life as `@ankurhalder/codebase-snapshot`, which 
 moved to the unscoped name and **restarted at 0.9.0**, so the numbers below are not a continuation of
 the old line — `0.9.0` is newer than `4.4.1`, not older.
 
-The current line is **`0.22.x`, with literal sub-bumps**: every change ships as its own version,
-`0.22.0`, `0.22.1`, and so on. The number is not the promise; the entry below is. `1.0.0` is never
-released.
+The current line is the one **`package.json`** declares, with literal sub-bumps: every change
+ships as its own version (`0.22.0`, `0.22.1`, `0.23.0`, and so on). The number is not the promise;
+the entry below is. `1.0.0` is never released.
 
 GitHub carries a tag for every version and `main` carries every commit. **npm publication normally
 happens only at `x.y.0`** (`0.13.0`, `0.14.0`, …). The 0.20 line was the deliberate patch-line

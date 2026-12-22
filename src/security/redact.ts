@@ -536,8 +536,13 @@ export function scanAndRedactSecrets(
           at = line.indexOf(marker, at + marker.length);
         }
       }
-      const insideMarker = (start: number, end: number): boolean =>
-        markerRanges.some(([markerStart, markerEnd]) => start >= markerStart && end <= markerEnd);
+      /** End of the marker span that contains `start`, or null when it is outside every one. */
+      const markerEndAt = (start: number): number | null => {
+        for (const [markerStart, markerEnd] of markerRanges) {
+          if (start >= markerStart && start < markerEnd) return markerEnd;
+        }
+        return null;
+      };
 
       for (const { rule, pattern, valueGroup } of compiled) {
         pattern.lastIndex = 0;
@@ -557,9 +562,14 @@ export function scanAndRedactSecrets(
             : line.slice(match.index, match.index + match[0].length);
           // The audit re-scans emitted text. A rule anchored to a credential name will happily
           // match the prefix of our own marker ("[REDACTED:"); that is not a new secret, and
-          // masking it corrupts the marker. Ignore matches that begin inside a marker span, but
-          // keep scanning a real value written beside one.
-          if (insideMarker(group ? group[0] : match.index, group ? group[1] : match.index + match[0].length)) continue;
+          // masking it corrupts the marker. A match that lies wholly inside a marker is ignored.
+          // One that begins inside and runs past it is still a real value written beside the
+          // marker: mask from the marker's end, so the secret goes and the marker survives.
+          const matchStart = group ? group[0] : match.index;
+          const matchEnd = group ? group[1] : match.index + match[0].length;
+          const markerEnd = markerEndAt(matchStart);
+          if (markerEnd !== null && matchEnd <= markerEnd) continue;
+          const maskStart = markerEnd ?? matchStart;
           if (isPlaceholderValue(candidate)) continue;
           // In a source file an unquoted right-hand side is an expression — an identifier, a member
           // access, a ternary branch, an object-literal property. Only text inside a string literal
@@ -702,7 +712,7 @@ export function scanAndRedactSecrets(
               !assignment.urlValue;
             if (wholeValue) {
               spans.push({
-                start: group[0],
+                start: maskStart,
                 // A passphrase contains spaces: `DB_PASSWORD=correct horse battery staple` used to
                 // stop at the first one and emit the rest beside the marker. Stop at the end of
                 // the value, a trailing comment, or a shell operator instead. The rule's own end
@@ -717,8 +727,8 @@ export function scanAndRedactSecrets(
           }
           spans.push(
             group
-              ? { start: group[0], end: group[1], rule }
-              : { start: match.index, end: match.index + match[0].length, rule }
+              ? { start: maskStart, end: group[1], rule }
+              : { start: maskStart, end: match.index + match[0].length, rule }
           );
           matchedRules.add(rule);
         }

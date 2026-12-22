@@ -39,6 +39,7 @@ import { generateProjectTree, treeTruncationWarnings } from "./generator/tree.js
 import { anchorForPath, partitionFiles, partitionFilesForBuckets } from "./partitioner/chunker.js";
 import type { PartitionedPart } from "./partitioner/chunker.js";
 import { countLines, truncatePreview } from "./partitioner/preview.js";
+import { checkPartBodies } from "./partitioner/part-format.js";
 import { detectPreset, getPreset, listPresetNames } from "./presets/index.js";
 import {
   BINARY_SCAN_BYTES,
@@ -712,6 +713,11 @@ function verifyInMemory(
       );
     }
   }
+  // The manifest's per-file counts are a claim about the part bodies. The part digest
+  // proves the bytes are the recorded bytes, not that they are the bytes described here,
+  // and this is the last point where both are in memory together.
+  for (const problem of checkPartBodies(files, parts).problems) errors.push(problem);
+
   const partNames = new Set(parts.map((part) => part.filename));
 
   for (const file of files) {
@@ -4312,6 +4318,7 @@ export {
   assertUsableConfigInput,
 } from "./config.js";
 export { truncateToBytes } from "./partitioner/preview.js";
+export { checkPartBodies } from "./partitioner/part-format.js";
 export { estimateTokens, bytesForTokens, formatTokens } from "./tokenize.js";
 export { HOOK_MARKER, installPreCommitHook } from "./agent/hook.js";
 export type { HookInstallResult } from "./agent/hook.js";

@@ -358,9 +358,27 @@ function parseWorkspaceConfig(cwd: string, relativePath: string): ConfigPathEntr
   };
 }
 
+/**
+ * True when a repository-relative candidate stays inside the repository.
+ *
+ * `configCandidates` probes the filesystem up the directory chain of every
+ * scanned path. A path carrying `..` (or an absolute or drive-rooted one) makes
+ * `path.join(cwd, candidate)` name something outside the repository, which turns
+ * an existence probe into an oracle for arbitrary host paths. Scanner output is
+ * repository-relative by construction; this makes the probe rely on that instead
+ * of assuming it.
+ */
+export function isConfinedCandidate(value: string): boolean {
+  if (value.length === 0) return false;
+  const normalised = value.replaceAll("\\", "/");
+  if (normalised.startsWith("/") || /^[A-Za-z]:/.test(normalised)) return false;
+  return !normalised.split("/").includes("..");
+}
+
 function configCandidates(cwd: string, files: readonly string[], packageDirs: readonly string[]): string[] {
   const candidates = new Set<string>(["tsconfig.json", "jsconfig.json"]);
-  for (const relativePath of files) {
+  const confinedFiles = files.filter(isConfinedCandidate);
+  for (const relativePath of confinedFiles) {
     if (relativePath.split("/").includes("node_modules")) continue;
     const base = path.posix.basename(relativePath);
     if (base === "tsconfig.json" || base === "jsconfig.json") candidates.add(relativePath);
@@ -368,15 +386,17 @@ function configCandidates(cwd: string, files: readonly string[], packageDirs: re
   for (const dir of packageDirs) {
     for (const base of ["tsconfig.json", "jsconfig.json"]) {
       const candidate = dir.length === 0 ? base : dir + "/" + base;
+      if (!isConfinedCandidate(candidate)) continue;
       if (fs.existsSync(path.join(cwd, candidate))) candidates.add(candidate);
     }
   }
-  for (const relativePath of files) {
+  for (const relativePath of confinedFiles) {
     if (relativePath.split("/").includes("node_modules")) continue;
     let dir = path.posix.dirname(relativePath);
     while (dir !== "." && dir.length > 0) {
       for (const base of ["tsconfig.json", "jsconfig.json"]) {
         const candidate = dir + "/" + base;
+        if (!isConfinedCandidate(candidate)) continue;
         if (fs.existsSync(path.join(cwd, candidate))) candidates.add(candidate);
       }
       dir = path.posix.dirname(dir);

@@ -6,6 +6,7 @@ import test from "node:test";
 import { fileURLToPath } from "node:url";
 
 import { buildTools } from "../dist/mcp.js";
+import { GENERATOR_VERSION } from "../dist/index.js";
 
 /**
  * What the published package promises, from the 0.9.12 audit.
@@ -195,5 +196,25 @@ test("the CommonJS bundles load without import.meta shims", async () => {
   const requireCjs = createRequire(import.meta.url);
   for (const bundle of ["index.cjs", "cli.cjs", "mcp.cjs"]) {
     assert.doesNotThrow(() => requireCjs(path.join(DIST, bundle)), bundle);
+  }
+});
+
+test("every version surface names the same version", () => {
+  const manifest = JSON.parse(readRepoFile("package.json"));
+  assert.equal(GENERATOR_VERSION, manifest.version, "src/version.ts must match package.json");
+  assert.match(
+    readRepoFile("PUBLISHED").trim(),
+    /^\d+\.\d+\.\d+$/,
+    "PUBLISHED must name a release; it tracks the registry, not the version being built"
+  );
+  const line = manifest.version.split(".").slice(0, 2).join(".");
+  for (const doc of ["AGENTS.md", "CHANGELOG.md"]) {
+    for (const match of readRepoFile(doc).matchAll(/current line is[^\n]*?(\d+\.\d+)\.x/gi)) {
+      assert.equal(
+        match[1],
+        line,
+        doc + " names a current line the package does not have: " + match[0]
+      );
+    }
   }
 });

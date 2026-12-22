@@ -1,5 +1,5 @@
-import { ARTIFACT_NAMES } from "../config.js";
-import { GENERATOR_NAME, GENERATOR_VERSION, MIN_MAX_PART_BYTES, SCHEMA_VERSION } from "../index.js";
+import { ARTIFACT_NAMES, MIN_MAX_PART_BYTES } from "../config.js";
+import { GENERATOR_NAME, GENERATOR_VERSION, SCHEMA_VERSION } from "../version.js";
 import { buildTools } from "../mcp/tools.js";
 import { buildPrompts } from "../mcp/prompts.js";
 import {

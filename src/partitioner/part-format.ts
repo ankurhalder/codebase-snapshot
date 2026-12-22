@@ -8,6 +8,8 @@
  * heading.
  */
 import { anchorForPath, displayPath } from "../partitioner/chunker.js";
+import { countBodyLines } from "./preview.js";
+import type { FileEntry } from "../types.js";
 
 export interface PartSection {
   /** The path as rendered in the `### FILE:` heading. */
@@ -201,4 +203,57 @@ export function findSection(
     return path === relativePath.toLowerCase() || path === foldedPath;
   });
   return folded.length === 1 ? folded[0] : null;
+}
+
+/** What {@link checkPartBodies} found, and the bodies it read while looking. */
+export interface PartBodyCheck {
+  /** One message per file whose section disagrees with the manifest. */
+  problems: string[];
+  /** The emitted body of every file whose section was found, by repository-relative path. */
+  bodyByPath: Map<string, string>;
+  /** File bodies found and compared. */
+  checked: number;
+}
+
+/**
+ * Compares each part's emitted file bodies with the manifest accounting.
+ *
+ * A part's digest proves the bytes are the bytes that were recorded; it cannot
+ * prove they are the bytes the manifest describes. This parser is the only
+ * reader that knows where one file's body starts and ends, so the counts are
+ * checked here, once, for both the generator (before it writes) and the auditor
+ * (after). One message per disagreement, in manifest order.
+ */
+export function checkPartBodies(
+  files: readonly FileEntry[],
+  parts: readonly { filename: string; markdown: string }[]
+): PartBodyCheck {
+  const problems: string[] = [];
+  const bodyByPath = new Map<string, string>();
+  let checked = 0;
+  for (const part of parts) {
+    const sections = parsePartSections(part.markdown);
+    for (const file of files) {
+      if (file.part !== part.filename) continue;
+      const section = findSection(sections, file.relativePath);
+      if (section === null) {
+        problems.push(file.relativePath + " has no section in " + part.filename);
+        continue;
+      }
+      bodyByPath.set(file.relativePath, section.body);
+      checked += 1;
+      const bytes = Buffer.byteLength(section.body, "utf8");
+      const bodyLines = countBodyLines(section.body);
+      if (bytes !== file.includedBytes) {
+        problems.push(
+          file.relativePath + ": manifest says " + file.includedBytes + " B, part holds " + bytes + " B"
+        );
+      } else if (bodyLines !== file.includedLines) {
+        problems.push(
+          file.relativePath + ": manifest says " + file.includedLines + " line(s), part holds " + bodyLines
+        );
+      }
+    }
+  }
+  return { problems, bodyByPath, checked };
 }

@@ -352,6 +352,14 @@ test("a value that begins with the redaction marker still masks its trailing sec
   assert.match(redacted, /REDACTED/);
 });
 
+test("masking a trailing secret keeps the marker it follows intact", () => {
+  const marker = "[REDACTED: potential secret-like value omitted from snapshot]";
+  const line = 'password = "' + marker + 'real_secret_123"';
+  const { redacted } = scanAndRedactSecrets(line, DEFAULT_SECRET_PATTERNS, "src/auth.ts");
+  assert.equal(redacted.includes("real_secret_123"), false);
+  assert.ok(redacted.includes(marker), "the marker must survive the second mask: " + redacted);
+});
+
 test("a redacted multi-line Dockerfile instruction is idempotent", () => {
   const input = "ENV API_KEY first \\\n  second\n";
   const first = scanAndRedactSecrets(input, DEFAULT_SECRET_PATTERNS, "Dockerfile");

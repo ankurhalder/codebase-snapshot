@@ -4,7 +4,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import test from "node:test";
 
-import { generateSnapshot, resolveConfig, validateSnapshot } from "../dist/index.js";
+import { checkPartBodies, generateSnapshot, resolveConfig, validateSnapshot } from "../dist/index.js";
 
 /**
  * The deep audit's D3 and D7.
@@ -72,4 +72,32 @@ test("a cut inside the preview tail marks the half-cut line as omitted", async (
     "line 175 was clipped mid-line but is missing from omittedRanges: " +
       JSON.stringify(record.omittedRanges)
   );
+});
+
+test("a part body that disagrees with the manifest accounting is reported", () => {
+  const part =
+    "### FILE: a.ts\n" +
+    "- Meta: src/code | typescript | full | 2 lines (24 B)\n" +
+    "#### Content\n" +
+    "\u0060\u0060\u0060\u0060typescript\n" +
+    "const a = 1;\n" +
+    "const b = 2;\n" +
+    "\u0060\u0060\u0060\u0060\n";
+  const file = {
+    relativePath: "a.ts",
+    part: "part-001.md",
+    includedBytes: Buffer.byteLength("const a = 1;\nconst b = 2;", "utf8"),
+    includedLines: 2,
+  };
+  const consistent = checkPartBodies([file], [{ filename: "part-001.md", markdown: part }]);
+  assert.deepEqual(consistent.problems, []);
+  assert.equal(consistent.checked, 1);
+  assert.equal(consistent.bodyByPath.get("a.ts"), "const a = 1;\nconst b = 2;");
+
+  const lying = checkPartBodies(
+    [{ ...file, includedLines: 3 }],
+    [{ filename: "part-001.md", markdown: part }]
+  );
+  assert.equal(lying.problems.length, 1);
+  assert.match(lying.problems[0], /manifest says 3 line\(s\), part holds 2/);
 });
