@@ -25,7 +25,8 @@ you want — `generate`, `--autopilot`, or `init --yes` — rather than retrying
 
 `skill --install` deliberately does **not** write `AGENTS.md`. That file is a repository's own
 agent contract, and this tool has no business editing one — it installs into the three registries
-keyed by skill name, and gitignores what it creates. An agent file that wants the skill in it
+keyed by skill name and gitignores the three skill files it creates (`.mcp.json` merged by
+`--with-mcp` is project config and is not ignored). An agent file that wants the skill in it
 should paste the output of `skill`, so the commit belongs to that repository.
 
 The installable skill's canonical text lives in `src/agent/skill.ts` and is rendered by
@@ -109,7 +110,7 @@ checks, `readme-lint` and `pack-check`.
 **The current line is the one `package.json` declares**; `PUBLISHED` records what the registry
 carries. `0.21.0` was the breaking milestone that replaced the 27-tool MCP surface with seven
 focused tools and made `impact` and `brief` usable without a prior `generate`. Every change ships
-as its own version — `0.22.0`, `0.22.1`, `0.23.0`, and so on. The number is not the promise; the
+as its own version — `0.22.0`, `0.22.1`, `0.23.0`, `0.24.0`, and so on. The number is not the promise; the
 changelog entry is. Never `1.0.0`. `sync-docs` keeps every marked surface at the same value, and
 `pack-check` fails when the lockfile disagrees.
 
@@ -120,8 +121,9 @@ it is not used for routine patches.
 
 The `0.20` line was the deliberate exception while it was current: it was patched in place at the
 maintainer's request and may still be published and pinned. `0.21.0` closed that patch line.
-`0.22.1` is a one-off patch release approved by the maintainer after the audit fixes; it does not
-make `0.22` a general patch line, and another line still needs an explicit maintainer decision.
+`0.22.1` was a one-off patch release approved by the maintainer after the audit fixes, and the
+`0.22.2`–`0.22.6` follow-ups were also published in place; that line is an exception alongside
+`0.20`, and every other line still needs an explicit maintainer decision to publish a patch.
 
 `PUBLISHED` records the last published version the registry carries, and `sync-docs` pins every
 `npx codebase-snapshot@x.y.z` example to **that**, not to the version being built — a pin to an

@@ -50,18 +50,20 @@ function makeCommonJsFixture() {
 test("B-1: workflow step 1 cannot contradict the version it runs", () => {
   const contract = describeJson();
   const major = String(contract.version).split(".")[0];
+  const majorMinor = String(contract.version).split(".").slice(0, 2).join(".");
   const escapedVersion = contract.version.replace(/\./g, "\\.");
+  const escapedMajorMinor = majorMinor.replace(/\./g, "\\.");
   const step = contract.workflow[0];
 
   // The probe still runs the floating tag...
   assert.match(step.run, /@latest\s+--version/, `step 1 must probe @latest: ${step.run}`);
 
-  // ...but the *requirement* is the contract's major, so a lagging registry tag
-  // (or a newer one) cannot make step 1 impossible.
+  // ...but the *requirement* is the contract's major.minor line, so a lagging
+  // registry tag cannot make step 1 impossible, and a 0.x minor break is still caught.
   assert.match(
     step.expect,
-    new RegExp(`prints v${major} or newer on stdout and exits 0`),
-    `step 1 must require the contract major v${major}: ${step.expect}`
+    new RegExp(`prints v${escapedMajorMinor} or newer on stdout and exits 0`),
+    `step 1 must require the contract major.minor v${majorMinor}: ${step.expect}`
   );
 
   // The old contract form — "prints v<exact patch> on stdout and exits 0" — must
@@ -160,21 +162,19 @@ test("B-3: output.notes says the per-file summary is conditional", () => {
 
 test("the shipped skill repeats the same honest rules", () => {
   const contract = describeJson();
-  const major = String(contract.version).split(".")[0];
+  const majorMinor = String(contract.version).split(".").slice(0, 2).join(".");
+  const escapedVersion = contract.version.replace(/\./g, "\\.");
+  const escapedMajorMinor = majorMinor.replace(/\./g, "\\.");
   const result = run(["skill"]);
   assert.equal(result.status, 0, `skill failed: ${result.stderr}`);
   const skill = result.stdout;
 
   assert.match(
     skill,
-    new RegExp(`v${major}\`?\\s+or\\s+newer`),
-    `the skill must verify the major version, not the patch: ${skill.slice(0, 600)}`
+    new RegExp(`v${escapedVersion}\`?\\s+or a newer release on the \`?${escapedMajorMinor}\`? line`),
+    `the skill must compare the major.minor line before 1.0: ${skill.slice(0, 600)}`
   );
-  assert.doesNotMatch(
-    skill,
-    new RegExp(`v${contract.version.replace(/\./g, "\\.")}\\b`),
-    "the skill must not pin the exact patch against @latest"
-  );
+  assert.match(skill, /do\s+not accept an older minor merely because the major still says 0/);
   assert.match(skill, /snapshot\.config\.json/, "the skill must mention the data-only config");
   assert.match(
     skill,

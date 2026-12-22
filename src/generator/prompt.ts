@@ -80,6 +80,31 @@ export function generatePrompt(
   // else, and the brief must not be the one place that does not.
   const text = (value: string): string => escapeControls(value);
   const hasOwnerHistory = (brief?.history ?? "").trim().length > 0;
+  // The owner preamble sits inside this fence. A brief may legitimately contain
+  // code fences, so choose a fence longer than any backtick run in that text;
+  // otherwise the owner's own ``` closes the instruction block and the rest of
+  // the brief becomes instructions the generator did not write.
+  let longestBacktickRun = 0;
+  let currentBacktickRun = 0;
+  for (const character of brief?.preamble ?? "") {
+    if (character === "`") {
+      currentBacktickRun += 1;
+      longestBacktickRun = Math.max(longestBacktickRun, currentBacktickRun);
+    } else {
+      currentBacktickRun = 0;
+    }
+  }
+  const fence = "`".repeat(Math.max(3, longestBacktickRun + 1));
+  // The monoliths are written after PROMPT.md, so the manifest cannot yet record
+  // which of them exist. The selection and pack name them; a maxMonolithBytes
+  // skip is recorded in warnings and still names the file.
+  const monolithNames = !wrote("monolith")
+    ? []
+    : manifest.config?.pack === "xml"
+      ? ["full-codebase.xml"]
+      : manifest.config?.pack === "json"
+        ? ["full-codebase.json"]
+        : ["full-codebase.json", "full-codebase.md"];
 
   const lines: string[] = [
     "# PROMPT.md",
@@ -94,7 +119,7 @@ export function generatePrompt(
     "",
     "---",
     "",
-    "```text",
+    fence + "text",
     "You are working on a codebase you cannot clone, run or grep. Everything you know about it comes",
     "from the snapshot that follows this instruction. Where these notes and the snapshot disagree,",
     "the snapshot is what exists.",
@@ -170,7 +195,7 @@ export function generatePrompt(
 
   lines.push(...jobSection(task, history.length > 0 || hasOwnerHistory), "");
   lines.push(...stakesSection(brief, code, text));
-  lines.push(...haveSection(wrote), "");
+  lines.push(...haveSection(wrote, monolithNames), "");
   lines.push(...whatThisIsSection(overview, text), "");
   lines.push(...systemSection(manifest, code, brief, text, sawManifest), "");
   lines.push(...historySection(history, brief, code, text), "");
@@ -188,12 +213,15 @@ export function generatePrompt(
   if (wrote("audit")) accompanying.push("`reports/audit.md`");
   // The opt-in reports were written by this run and are not named by the rest of the brief, so
   // the one list of "what else you were given" has to carry them or the reader never opens them.
+  for (const name of monolithNames) accompanying.push("`" + name + "`");
   const blankLinesRemoved = manifest.files.filter((file) => file.emptyLinesRemoved === true).length;
   if (blankLinesRemoved > 0) {
     lines.push(
       "Blank lines were removed from " + blankLinesRemoved + " file(s) (`--remove-empty-lines`), so " +
-        "line numbers in those bodies do not match the source file. The manifest marks each with " +
-        "`emptyLinesRemoved: true`; do not cite a line number for them without saying so.",
+        "line numbers in those bodies do not match the source file. " +
+        (sawManifest
+          ? "The manifest marks each with `emptyLinesRemoved: true`; do not cite a line number for them without saying so."
+          : "This run wrote no manifest, so no file records the flag; treat those line numbers as approximate."),
       ""
     );
   }
@@ -206,7 +234,7 @@ export function generatePrompt(
     "## Your task",
     "",
     "<replace with the question, the area to review, or the subsystem to audit>",
-    "```"
+    fence
   );
 
   lines.push(
@@ -239,7 +267,10 @@ export function generatePrompt(
 }
 
 /** What the reader was given, and only what was actually written. */
-function haveSection(wrote: (name: keyof ResolvedArtifacts) => boolean): string[] {
+function haveSection(
+  wrote: (name: keyof ResolvedArtifacts) => boolean,
+  monolithNames: readonly string[]
+): string[] {
   const out = ["## What you have", ""];
   const bullets: string[] = [];
   if (wrote("readme")) {
@@ -278,7 +309,9 @@ function haveSection(wrote: (name: keyof ResolvedArtifacts) => boolean): string[
   }
   if (wrote("monolith")) {
     bullets.push(
-      "- `full-codebase.json` and `full-codebase.md` - the entire payload in one file each.",
+      monolithNames.length > 0
+        ? "- " + monolithNames.map((name) => "`" + name + "`").join(", ") + " - the entire payload in one file each."
+        : "- The full-codebase monolith - the entire payload in one file.",
       "  Where they are present, they supersede the parts: nothing was left out of them."
     );
   }
@@ -321,24 +354,32 @@ function systemSection(
 
   const central = manifest.indexes.imports.centralFiles;
   if (central.length > 0) {
+    const centralRest =
+      central.length > MAX_CENTRAL_FILES
+        ? ", and " + formatNumber(central.length - MAX_CENTRAL_FILES) + " more"
+        : "";
     const shown = central
       .slice(0, MAX_CENTRAL_FILES)
       .map((entry) => code(entry.path) + " (" + formatNumber(entry.importedByCount) + ")")
       .join(", ");
     out.push(
-      "- Load-bearing modules, by how many files import them: " + shown + ".",
+      "- Load-bearing modules, by how many files import them: " + shown + centralRest + ".",
       "  A change here reaches the most call sites; read it before judging anything that uses it."
     );
   }
 
-  const entryPoints = manifest.files
+  const allEntryPoints = manifest.files
     .map((file) => file.relativePath)
     .filter((path) => ENTRY_POINT.test(path))
-    .sort((a, b) => a.split("/").length - b.split("/").length || a.length - b.length)
-    .slice(0, MAX_ENTRY_POINTS);
+    .sort((a, b) => a.split("/").length - b.split("/").length || a.length - b.length);
+  const entryPoints = allEntryPoints.slice(0, MAX_ENTRY_POINTS);
+  const entryRest =
+    allEntryPoints.length > MAX_ENTRY_POINTS
+      ? ", and " + formatNumber(allEntryPoints.length - MAX_ENTRY_POINTS) + " more"
+      : "";
   out.push(
     entryPoints.length > 0
-      ? "- Entry points by convention: " + entryPoints.map(code).join(", ") + "."
+      ? "- Entry points by convention: " + entryPoints.map(code).join(", ") + entryRest + "."
       : "- No entry point was identifiable by name. The largest files below are where execution"
   );
   if (entryPoints.length === 0) {
@@ -378,15 +419,19 @@ function systemSection(
     out.push("- Surfaces the index found: " + parts.join("; ") + ".");
   }
 
-  const largest = [...manifest.files]
-    .sort((a, b) => b.includedBytes - a.includedBytes)
-    .slice(0, MAX_LARGEST_FILES);
+  const allLargest = [...manifest.files].sort((a, b) => b.includedBytes - a.includedBytes);
+  const largest = allLargest.slice(0, MAX_LARGEST_FILES);
+  const largestRest =
+    allLargest.length > MAX_LARGEST_FILES
+      ? ", and " + formatNumber(allLargest.length - MAX_LARGEST_FILES) + " more"
+      : "";
   if (largest.length > 0) {
     out.push(
       "- Largest files: " +
         largest
           .map((file) => code(file.relativePath) + " (" + formatNumber(Math.round(file.includedBytes / 1024)) + " KB)")
           .join(", ") +
+        largestRest +
         "."
     );
   }
@@ -836,7 +881,8 @@ function deliverySection(
         " can be attached.",
       "  Choose by task - `reports/navigation.md` maps a file to its part - and name the parts",
       "  you left out, or regenerate with `--max-part-bytes " + suggestBudgetBytes(manifest, slots) +
-        "` for about " + (slots - 1) + " parts. `--max-parts " + slots + "` grows the parts until",
+        "` for about " + Math.max(1, slots - 1) + " part" + (Math.max(1, slots - 1) === 1 ? "" : "s") +
+        ". `--max-parts " + slots + "` grows the parts until",
       "  they fit instead, and says so when they end up larger than maxPartBytes."
     );
   }

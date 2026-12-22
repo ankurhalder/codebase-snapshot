@@ -5,7 +5,7 @@
  * separate implementation can negotiate the modern era and consume those shapes over both
  * transports, including cache metadata and the `Mcp-Method`/`Mcp-Name` headers.
  *
- * The v2 packages require Node 20, while this package still supports Node 18. The suite is skipped
+ * The v2 packages require Node 20, which is now the package's floor; the guard stays for older
  * on 18 rather than made to import a package it cannot run.
  */
 import assert from "node:assert/strict";

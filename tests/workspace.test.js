@@ -58,6 +58,24 @@ test("two members with the same basename are refused before either is written", 
   assert.equal(fs.existsSync(path.join(root, "snapshot", "api")), false, "nothing was written");
 });
 
+test("members whose names differ only by case are refused as a collision", (t) => {
+  if (process.platform === "win32") {
+    t.skip("a case-sensitive filesystem is required to create both member directories");
+    return;
+  }
+  const root = makeRepo(t);
+  for (const member of ["api", "API"]) {
+    const dir = path.join(root, member);
+    fs.mkdirSync(path.join(dir, "src"), { recursive: true });
+    fs.writeFileSync(path.join(dir, "package.json"), '{"name":"x","version":"1.0.0"}\n');
+    fs.writeFileSync(path.join(dir, "src", "index.ts"), "export const x = 1;\n");
+  }
+  const result = run(["generate", "--workspace", "api,API"], root);
+  assert.notEqual(result.code, 0);
+  assert.match(result.out, /share the basename/);
+  assert.equal(fs.existsSync(path.join(root, "snapshot")), false, "nothing was written");
+});
+
 test("a missing member is reported and makes the run exit 1, after the others are written", (t) => {
   const root = makeRepo(t);
   const result = run(["generate", "--workspace", "api,missing"], root);
@@ -66,6 +84,19 @@ test("a missing member is reported and makes the run exit 1, after the others ar
   assert.ok(fs.existsSync(path.join(root, "snapshot", "api", "manifest.json")), "the good member was written");
   const workspace = JSON.parse(fs.readFileSync(path.join(root, "snapshot", "WORKSPACE.json"), "utf8"));
   assert.equal(workspace.members.length, 1);
+  assert.deepEqual(workspace.failed, [{ path: "missing", reason: "directory is missing" }]);
+});
+
+test("a foreign WORKSPACE.json is not overwritten", (t) => {
+  const root = makeRepo(t);
+  fs.mkdirSync(path.join(root, "snapshot"), { recursive: true });
+  const index = path.join(root, "snapshot", "WORKSPACE.json");
+  const foreign = JSON.stringify({ owner: "someone else", keep: true }) + "\n";
+  fs.writeFileSync(index, foreign, "utf8");
+  const result = run(["generate", "--workspace", "api,web"], root);
+  assert.notEqual(result.code, 0);
+  assert.match(result.out, /not a workspace index/);
+  assert.equal(fs.readFileSync(index, "utf8"), foreign, "the user's file is untouched");
 });
 
 test("--workspace refuses to combine with --delta", (t) => {

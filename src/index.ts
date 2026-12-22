@@ -700,6 +700,25 @@ function verifyInMemory(
         );
       }
     }
+    // Bounds alone do not prove the account adds up. A preview that silently
+    // drops lines while keeping one plausible range used to pass as long as its
+    // body matched the (wrong) includedLines. The emitted body can add at most
+    // one notice line, so included + omitted below `lines` means lost lines.
+    const omittedLines = ranges.reduce((total, [from, to]) => total + (to - from + 1), 0);
+    // A transform is allowed to shrink the body without omitting source lines:
+    // signatures and blank-line removal legitimately emit fewer lines, and a
+    // comments-stripped body preserves line count but not text. Compare only
+    // bodies that claim to carry untransformed lines (or a preview of them).
+    const transformed =
+      file.emptyLinesRemoved === true ||
+      file.inclusionMode === "signatures" ||
+      file.inclusionMode === "comments-stripped";
+    if (!transformed && typeof file.includedLines === "number" && file.includedLines + omittedLines < file.lines) {
+      errors.push(
+        `${file.relativePath} accounts for ${file.includedLines} included and ${omittedLines} omitted line(s), ` +
+          `fewer than its ${file.lines} line(s).`
+      );
+    }
     // The same bound `validate` applies, checked before the snapshot is written: a byte-clipped
     // single-line file emits its one source line plus an omission notice, and the notice is the
     // only line `includedLines` may add. Disagreeing here was how `generate` exited 0 on a
@@ -751,6 +770,17 @@ function verifyInMemory(
     }
     if (part.metadata.includedFiles.length !== part.metadata.fileCount) {
       errors.push(`${part.filename} fileCount does not match its included files.`);
+    }
+    // Length equality can be met with the wrong paths. Compare identities too.
+    const assigned = new Set(
+      files.filter((file) => file.part === part.filename).map((file) => file.relativePath)
+    );
+    const listed = new Set(part.metadata.includedFiles.map((entry) => entry.relativePath));
+    for (const path of assigned) {
+      if (!listed.has(path)) errors.push(`${part.filename} does not list its assigned file ${path}.`);
+    }
+    for (const path of listed) {
+      if (!assigned.has(path)) errors.push(`${part.filename} lists ${path}, which is not assigned to it.`);
     }
   }
 

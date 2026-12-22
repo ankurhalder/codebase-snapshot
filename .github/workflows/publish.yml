@@ -12,10 +12,9 @@ name: Publish to NPM
 # whole gate — lint, typecheck, the full suite, the tarball check — so a green local verify is the
 # same code path the release takes.
 #
-# Since 4.3.0 that gate runs on **every supported Node version**, not just the developer's: the
-# package says `engines: >=18` and until that release no run had ever executed on 18 or 20. Three
-# jobs of about two minutes per release is the price of that claim being true; the publish job
-# cannot start until all three pass.
+# That gate runs on **every supported Node version**, not just the developer's: the package
+# declares `engines: >=20.0.0`, and the matrix covers 20, 22 and 24. The publish job cannot start
+# until every one passes.
 on:
   release:
     types: [published]
@@ -40,7 +39,7 @@ jobs:
       # One failing version must not cancel the others: the point is to learn which versions work.
       fail-fast: false
       matrix:
-        node: [18, 20, 22]
+        node: [20, 22, 24]
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

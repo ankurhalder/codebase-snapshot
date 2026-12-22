@@ -84,3 +84,22 @@ test("generateDiffReport stays inside the package member", (t) => {
   assert.equal(report.includes("packages/other"), false, report.slice(0, 800));
   assert.equal(report.includes("secret = 2"), false);
 });
+
+test("a staged PEM change masks the old-side lines hidden from the hunk", (t) => {
+  const repo = makeTempDir(t, "diff-staged-pem-");
+  write(repo, "package.json", JSON.stringify({ name: "r", version: "1.0.0" }));
+  const body = Array.from({ length: 24 }, (_, index) => "MIIBOgIBAAJBA" + String(index).padStart(2, "0") + "abcdefghijklmnop");
+  const pem = ["-----BEGIN PRIVATE KEY-----", ...body, "-----END PRIVATE KEY-----"].join("\n") + "\n";
+  write(repo, "src/certs.ts", "export const key = " + JSON.stringify(pem) + ";\n");
+  git(repo, ["init", "-q"]);
+  git(repo, ["add", "-A"]);
+  git(repo, ["commit", "-qm", "base"]);
+  const changed = pem.replace("MIIBOgIBAAJBA11", "MIIBOgIBAAJBZ11");
+  write(repo, "src/certs.ts", "export const key = " + JSON.stringify(changed) + ";\n");
+  git(repo, ["add", "src/certs.ts"]);
+  const result = run(["generate", "--staged", "--include-diffs", "--out-dir", "snapshot"], repo);
+  assert.equal(result.status, 0, result.stderr);
+  const report = fs.readFileSync(path.join(repo, "snapshot", "reports", "diff.md"), "utf8");
+  assert.equal(report.includes("MIIBOgIBAAJBA00abcdefghijklmnop"), false, "old-side body line must be masked");
+  assert.match(report, /REDACTED/);
+});

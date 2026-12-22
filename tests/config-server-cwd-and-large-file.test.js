@@ -21,6 +21,8 @@ import { makeTempDir } from "./helpers/temp.js";
 test("a server config may not name an absolute or escaping cwd", () => {
   assert.throws(() => assertServerSafeConfig({ cwd: "/etc" }), /confine every run/);
   assert.throws(() => assertServerSafeConfig({ cwd: "..\\outside" }), /confine every run/);
+  assert.throws(() => assertServerSafeConfig({ cwd: "C:..\\outside" }), /confine every run/);
+  assert.throws(() => assertServerSafeConfig({ cwd: "C:/outside" }), /confine every run/);
   assert.doesNotThrow(() => assertServerSafeConfig({ cwd: "packages/app" }));
   assert.doesNotThrow(() => assertServerSafeConfig({}));
 });

@@ -864,10 +864,10 @@ export function renderImpactText(report: ImpactReport): string {
   lines.push("Impact report");
   lines.push("");
   lines.push(
-    "Base:     " + (report.base.kind === "diff" ? "changed since " + report.base.value : "explicit paths")
+    "Base:     " + (report.base.kind === "diff" ? "changed since " + safeDisplay(report.base.value) : "explicit paths")
   );
   lines.push(
-    "Snapshot: " + report.snapshot.manifest + " (" + report.snapshot.fingerprint.slice(0, 12) + ")"
+    "Snapshot: " + safeDisplay(report.snapshot.manifest) + " (" + report.snapshot.fingerprint.slice(0, 12) + ")"
   );
   lines.push(
     "Generated: " + report.snapshot.generatedAt + " from commit " + report.snapshot.git.commit.slice(0, 12)
@@ -904,7 +904,7 @@ export function renderImpactText(report: ImpactReport): string {
         "  - " +
           safeDisplay(entry.path) +
           (entry.deleted ? "  [deleted from working tree]" : "") +
-          (entry.inSnapshot ? "" : "  [" + (entry.reason ?? "not in snapshot") + "]")
+          (entry.inSnapshot ? "" : "  [" + safeDisplay(entry.reason ?? "not in snapshot") + "]")
       );
     }
   }

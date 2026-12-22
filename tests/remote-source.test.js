@@ -130,7 +130,7 @@ test("cloneRepository refuses a non-empty destination instead of deleting it", a
   const sentinel = path.join(dest, "keep.txt");
   fs.writeFileSync(sentinel, "do not delete\n");
   await assert.rejects(
-    () => cloneRepository(source, { dest }),
+    () => cloneRepository(source, { dest, allowPrivate: true }),
     /directory is not empty/
   );
   assert.equal(fs.readFileSync(sentinel, "utf8"), "do not delete\n");
@@ -145,9 +145,24 @@ test("a failed clone into an existing empty directory leaves it empty and intact
   const dest = fs.mkdtempSync(path.join(os.tmpdir(), "remote-dest-"));
   t.after(() => fs.rmSync(dest, { recursive: true, force: true }));
   await assert.rejects(
-    () => cloneRepository(source, { dest, ref: "definitely-not-a-ref" }),
+    () => cloneRepository(source, { dest, ref: "definitely-not-a-ref", allowPrivate: true }),
     /git clone failed/
   );
   assert.equal(fs.existsSync(dest), true);
   assert.deepEqual(fs.readdirSync(dest), []);
+});
+
+test("cloneRepository enforces the host policy itself", async (t) => {
+  const local = parseRemoteSource("https://127.0.0.1/o/r", { allowPrivate: true });
+  assert.equal(local.ok, true);
+  const dest = path.join(os.tmpdir(), "remote-host-guard-" + process.pid + "-" + Date.now());
+  t.after(() => fs.rmSync(dest, { recursive: true, force: true }));
+  await assert.rejects(() => cloneRepository(local.source, { dest }), /private address/);
+  assert.equal(fs.existsSync(dest), false, "the guard runs before the destination is created");
+  const fileSource = parseRemoteSource(pathToFileURL(os.tmpdir()).href, { allowPrivate: true });
+  assert.equal(fileSource.ok, true);
+  await assert.rejects(
+    () => cloneRepository(fileSource.source, { dest }),
+    /file: sources require allowPrivate/
+  );
 });

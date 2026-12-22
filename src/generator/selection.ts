@@ -1,7 +1,9 @@
 import type { Manifest } from "../types.js";
-import { tableCell } from "../terminal.js";
+import { escapeControls, tableCell } from "../terminal.js";
+import { findSecretInPath } from "../scanner/files.js";
 
-const cell = tableCell;
+const cell = (value: string): string =>
+  tableCell(escapeControls(findSecretInPath(value)?.masked ?? value));
 
 /**
  * The selection report: why this snapshot holds what it holds.

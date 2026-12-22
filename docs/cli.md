@@ -104,7 +104,7 @@ Exit `0` when the snapshot passes its own integrity check, `1` when it does not.
 
 ```
 📸 Generating snapshot for: /path/to/repo
-   Branch: main (fallback) | Part budget: 300 KB | Generator: 0.23.0 (project dependency ^0.23.0)
+   Branch: main (fallback) | Part budget: 300 KB | Generator: 0.24.0 (project dependency ^0.24.0)
 
 ✅ Snapshot generated in 0.14s:
    - Tracked files: 121 included of 128 paths found — 7 skipped (default-ignore 5, binary 1, sensitive-file 1); every one is listed in snapshot/reports/audit.md
@@ -302,7 +302,7 @@ The whole first run in one command, with defaults and no prompts. This is the sa
 🚀 Setup for: /path/to/repo
 ✅ Created snapshot.config.json (preset: nextjs)
    Added npm scripts: snapshot, snapshot:validate
-   Added devDependency: codebase-snapshot ^0.23.0
+   Added devDependency: codebase-snapshot ^0.24.0
    Added to .gitignore: /snapshot/, /snapshot.tmp/
 ⏳ Installing dependencies…
 ✅ Installed dependencies (npm install, 2.1s)
@@ -354,7 +354,7 @@ It also has three side effects on files you own, and it says so when it does the
 ```
 ✅ Created snapshot.config.json (preset: node-lib)
    Added npm scripts: snapshot, snapshot:validate
-   Added devDependency: codebase-snapshot ^0.23.0
+   Added devDependency: codebase-snapshot ^0.24.0
    Added to .gitignore: /snapshot/, /snapshot.tmp/
 ```
 
@@ -504,8 +504,8 @@ agent](agent.md).
 Ask the npm registry whether a newer release exists, and print the version it compared against:
 
 ```bash
-npx codebase-snapshot@0.23.0 update          # is this build current? print the answer
-npx codebase-snapshot@0.23.0 update --format json
+npx codebase-snapshot@0.24.0 update          # is this build current? print the answer
+npx codebase-snapshot@0.24.0 update --format json
 ```
 
 ```text
@@ -644,7 +644,7 @@ for the two install flags, and the init-and-setup flags list both commands.
 | `--max-chars <n>` | count | `1200` | guard | Cap the model-facing hook text. Minimum 200, maximum 10000. |
 | `--copy` | flag | off | brief | Copy the finished brief to the platform clipboard. |
 | `--out <path>` | path | unset | brief | Write the brief to this repository-relative path. A path that resolves outside the repository is refused. |
-| `--max-tokens <n>` | count | `12000` | brief | Token budget for the assembled brief. |
+| `--max-tokens <n>` | count | `12000` | brief | Budget for the selected source windows. The trust/impact/diff preamble and the omission list are not counted; `usedTokens` reports the whole document and `overBudget` is true when it exceeds this number (see [briefs](brief.md)). |
 | `--lines-per-file <n>` | count | `80` | brief | Line window per file in the brief. |
 | `--include-tests` | flag | off | brief | Include candidate test files. |
 | `--with-mcp` | flag | off | skill | With `skill --install`, merge a `codebase-snapshot` server entry into `.mcp.json` without clobbering other servers. |
@@ -671,6 +671,10 @@ The artifact and size options apply to `validate` and `explain` as well as `gene
 those commands re-derive the configuration: pass the selection you generated with and the
 comparison is like for like. `validate --skip-artifacts parts` on a snapshot built without parts
 therefore agrees, while the same flag on a full snapshot reports a config mismatch.
+
+`validate` accepts artifact and transform flags **only for digest parity**; it never writes a
+report, part, monolith or SARIF file. It is a read-only command even when passed `--sarif`,
+`--include-diffs` or `--include-logs`.
 
 The same rule applies to the compression and scope options. `--skeleton`, `--sarif` and
 `--max-part-tokens` are recorded in `manifest.config.digest`, so `validate` accepts them too —
@@ -719,11 +723,16 @@ for wrappers and for the contract.
 | :--- | :--- |
 | `0` | Success. For `validate`/`check`, no drift. |
 | `1` | Drift detected, generation refused or failed (nothing was written), or the state the command needed was not there. |
-| `2` | Usage error: unknown flag or command, an option the command does not accept, bad value, wrong argument count. Also a first run that needs an answer and has no terminal — run `--autopilot`, `init --yes`, or name the command. |
+| `2` | Usage error: unknown flag or command, an option the command does not accept, bad value, wrong argument count. Also a bare first run that needs an answer and has no terminal, `update` when the registry is unreachable, and `health --strict` on a critical failure. |
 
 `1` covers the cases where the tool did the right thing but the state is not what you wanted
-— drift, a refused output directory, an unparseable config. `2` means the command itself was
-wrong and retrying it unchanged will fail the same way.
+— drift, a refused output directory, an unparseable config, or `update` finding a newer release.
+`2` means the invocation itself was wrong (bad flag/value, wrong argument count), an unconfigured
+bare first run had no terminal, `update` could not reach the registry, or `health --strict` saw a
+critical failure; retrying unchanged will usually fail the same way. `serve` exits `0` on clean
+shutdown and `1` on a startup/runtime failure; its `--port` usage errors exit `2`. `update`
+returns `0` when already current, `1` when a newer version exists, and `2` when the registry is
+unreachable — read its own section above for the exact contract.
 
 ## Output streams
 

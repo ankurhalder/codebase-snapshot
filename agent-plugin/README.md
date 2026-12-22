@@ -21,7 +21,7 @@ The catalogs live at the repository root: `.claude-plugin/marketplace.json`,
 
 ## Install
 
-Pick your host. The plugin calls a pinned CLI, so Node.js 18+ and `npx` are the only
+Pick your host. The plugin calls a pinned CLI, so Node.js 20+ and `npx` are the only
 prerequisites.
 
 | Host | Install |
@@ -51,7 +51,7 @@ Claude Code and Qoder wire the `PostToolUse` hook; Copilot uses
 guard when the policy says to. Confirm the pinned CLI resolves before installing:
 
 ~~~bash
-npx -y codebase-snapshot@0.23.0 --version
+npx -y codebase-snapshot@0.24.0 --version
 ~~~
 
 ## Safety

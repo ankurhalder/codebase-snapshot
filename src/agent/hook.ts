@@ -72,8 +72,8 @@ if [ ! -f "$SNAPSHOT_DIR/manifest.json" ]; then
 fi
 
 if ! npx --no-install ${GENERATOR_NAME} validate --out-dir "$SNAPSHOT_DIR" >/dev/null 2>&1; then
-  echo "${GENERATOR_NAME}: the snapshot is out of date." >&2
-  echo "  Run \\"npx ${GENERATOR_NAME} generate\\", stage the change, and commit again." >&2
+  echo "${GENERATOR_NAME}: the snapshot did not pass validation (out of date or invalid)." >&2
+  echo "  Run \\"npx ${GENERATOR_NAME} validate\\" to see why, then generate, stage and commit." >&2
   echo "  (npx --no-install is used on purpose: this hook must not install anything)" >&2
   exit 1
 fi
@@ -317,7 +317,11 @@ export function installPreCommitHook(cwd: string, outDir = "snapshot"): HookInst
     existing = null;
   }
 
-  if (existing !== null && !existing.includes(HOOK_MARKER)) {
+  // Recognise our own header, not any occurrence of the marker string. A foreign
+  // hook that mentions the marker in a comment or an echoed command used to be
+  // treated as ours and silently overwritten.
+  const ownHook = existing !== null && existing.startsWith("#!/bin/sh\n" + HOOK_MARKER + "\n");
+  if (existing !== null && !ownHook) {
     // Someone else's hook. Not ours to replace, and not an error: the user asked for a
     // check, not for the removal of one they wrote.
     return {
@@ -330,23 +334,42 @@ export function installPreCommitHook(cwd: string, outDir = "snapshot"): HookInst
     };
   }
 
+  // Write a sibling temp file and rename it over the hook. A symlink swapped in
+  // after the lstat above is then replaced as a link instead of followed to an
+  // attacker-chosen target, and a crash cannot leave a half-written hook.
+  const tempPath = path.join(hooksDir, "." + path.basename(hookPath) + "." + process.pid + ".tmp");
+  let wrote = false;
   try {
-    fs.writeFileSync(hookPath, hookScript(outDir), "utf8");
-    // git refuses to run a hook that is not executable, and on Windows the bit is ignored —
-    // so this is best-effort with a note rather than a failure.
-    fs.chmodSync(hookPath, 0o755);
+    fs.writeFileSync(tempPath, hookScript(outDir), { encoding: "utf8", mode: 0o755 });
+    fs.renameSync(tempPath, hookPath);
+    wrote = true;
   } catch (err) {
+    try {
+      fs.rmSync(tempPath, { force: true });
+    } catch {
+      // The write error is the one worth reporting.
+    }
     return {
       path: hookPath,
       written: false,
       notes: [`Could not write ${hookPath}: ${(err as Error).message}`],
     };
   }
+  // git refuses to run a hook that is not executable, and on Windows the bit is ignored —
+  // so this is best-effort with a note rather than a failure. It used to be inside the
+  // write try block, so a chmod refusal reported "Could not write" for a written hook.
+  const notes: string[] = [];
+  try {
+    fs.chmodSync(hookPath, 0o755);
+  } catch (err) {
+    if (wrote) notes.push(`The hook was written, but could not be made executable: ${(err as Error).message}`);
+  }
 
   return {
     path: hookPath,
     written: true,
     notes: [
+      ...notes,
       existing === null
         ? `Installed ${hookPath}: commits are refused while the snapshot is out of date.`
         : `Updated ${hookPath} to the current ${GENERATOR_NAME} check.`,

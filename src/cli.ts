@@ -295,11 +295,18 @@ Options:
   --changed-since <ref>         Only files changed since this git ref, plus untracked ones
   --staged                      Only files staged for the next commit
   --with-dependents             With the two above: also include their importers
+  --only <globs>                Comma-separated globs to include (replaces config include)
+  --ignore <globs>              Comma-separated globs to exclude (adds to config exclude)
+  --remove-empty-lines          Drop blank lines from bodies; line numbers move and are flagged
   --skeleton                    Emit TypeScript signatures instead of bodies
   --sarif                       Also write reports/audit.sarif for GitHub Code Scanning
   --include-sensitive-files     Emit .env / *.pem / .npmrc / credential files
   --attachment-slots <n>        Files the destination takes in one message (default: 10,
                                 0 = no limit); PROMPT.md plans the delivery to fit
+  --remote <url>                Shallow-clone a repository and snapshot it (https only)
+  --ref <ref>                   With --remote: branch, tag or commit to fetch
+  --allow-private               With --remote: permit private hosts and file: URLs
+  --keep-clone                  With --remote: keep the temporary clone and print its path
   --max-parts <n>               Experimental: grow the part budget until the snapshot has at
                                 most n parts, instead of adding parts as the code grows
   --slice <question>            Keep only what the planner picks for this question
@@ -325,6 +332,7 @@ Options:
   --dry-run                     Compute the snapshot without writing anything
   --watch                       Re-generate whenever the repository changes
   --no-config                   Ignore snapshot.config.* and use the built-in defaults
+  --mode <command>              Select the command when no command word is given
   --discovery <mode>            auto | git | walk — how files are discovered.
                                 auto: git when usable. git: require git. walk: read
                                 .gitignore directly (escape hatch for a broken .git)
@@ -374,7 +382,8 @@ Options:
   --max-chars <n>               Cap the model-facing hook text (default 1200, max 10000)
 
   brief only:
-  --max-tokens <n>              Brief token budget (default: 12000, minimum: 500)
+  --max-tokens <n>              Budget for brief source windows (default: 12000, minimum: 500);
+                                the impact/diff preamble and omission list are not counted
   --lines-per-file <n>          Brief lines per file (default: 80)
   --include-tests               Include candidate tests in the brief
   --copy                        Copy the brief to the clipboard
@@ -1481,7 +1490,7 @@ async function runInitCommand(invocation: ParsedInvocation): Promise<number> {
     // config that was just written, so a project using `outDir: ".context"` gets a hook that
     // actually finds the snapshot.
     const hook =
-      invocation.installHook === true
+      invocation.installHook === true && invocation.dryRun !== true
         ? installPreCommitHook(invocation.cwd, result.outDir)
         : null;
 
@@ -2524,6 +2533,16 @@ async function runCommand(argv: string[]): Promise<number> {
   // repository is not a trusted one), and the output directory stays where the user ran the
   // command, which is where they will look for it.
   let sourceProvenance: Manifest["source"] | undefined;
+  if (invocation.remote === undefined && invocation.command === "generate") {
+    const unused = [
+      invocation.ref === undefined ? null : "--ref",
+      invocation.keepClone === true ? "--keep-clone" : null,
+      invocation.allowPrivate === true ? "--allow-private" : null,
+    ].filter((flag): flag is string => flag !== null);
+    if (unused.length > 0) {
+      warn(`Ignoring ${unused.join(", ")} without --remote; the flag has no effect on a local snapshot.`);
+    }
+  }
   if (invocation.remote !== undefined) {
     if (invocation.command !== "generate") {
       return fail(invocation.format, "--remote is accepted by generate only.");
@@ -3173,6 +3192,7 @@ async function runCommand(argv: string[]): Promise<number> {
             {
               markdown: brief.markdown,
               usedTokens: brief.usedTokens,
+              overBudget: brief.overBudget,
               files: brief.files,
               omitted: brief.omitted,
               ...(trust === undefined ? {} : { trust }),
@@ -3287,7 +3307,10 @@ async function runCommand(argv: string[]): Promise<number> {
     for (const member of members) {
       const directory = path.resolve(invocation.cwd, member);
       const name = path.basename(directory);
-      const previous = plannedNames.get(name);
+      // Case-fold the collision key: `api` and `API` are one directory on default
+      // Windows and macOS filesystems and would overwrite each other's snapshot.
+      const key = name.toLowerCase();
+      const previous = plannedNames.get(key);
       if (previous !== undefined) {
         return fail(
           invocation.format,
@@ -3295,7 +3318,7 @@ async function runCommand(argv: string[]): Promise<number> {
             "each member needs a distinct directory name."
         );
       }
-      plannedNames.set(name, member);
+      plannedNames.set(key, member);
     }
     const records: Array<{
       name: string;
@@ -3307,6 +3330,7 @@ async function runCommand(argv: string[]): Promise<number> {
       imports: Array<{ path: string; imports: string[] }>;
     }> = [];
     let failed = 0;
+    const failures: Array<{ path: string; reason: string }> = [];
     for (const member of members) {
       const directory = path.resolve(invocation.cwd, member);
       const name = path.basename(directory);
@@ -3316,11 +3340,13 @@ async function runCommand(argv: string[]): Promise<number> {
       } catch {
         warn("⚠ Workspace member missing: " + member);
         failed += 1;
+        failures.push({ path: member, reason: "directory is missing" });
         continue;
       }
       if (!stat.isDirectory()) {
         warn("⚠ Workspace member is not a directory: " + member);
         failed += 1;
+        failures.push({ path: member, reason: "not a directory" });
         continue;
       }
       try {
@@ -3351,6 +3377,7 @@ async function runCommand(argv: string[]): Promise<number> {
       } catch (error) {
         warn("⚠ " + name + ": " + (error as Error).message);
         failed += 1;
+        failures.push({ path: member, reason: (error as Error).message });
       }
     }
     if (!invocation.dryRun) fs.mkdirSync(outRoot, { recursive: true });
@@ -3398,6 +3425,9 @@ async function runCommand(argv: string[]): Promise<number> {
         path: path.relative(workspaceCwd, rest.path).split(path.sep).join("/") || ".",
       })),
       links,
+      // A failed member used to vanish from the document, so the index looked
+      // complete while one member had no snapshot. Record it explicitly.
+      failed: failures,
     };
     if (!invocation.dryRun) {
       const workspacePath = path.join(outRoot, "WORKSPACE.json");
@@ -3408,6 +3438,29 @@ async function runCommand(argv: string[]): Promise<number> {
         }
       } catch (error) {
         if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+      }
+      // A WORKSPACE.json is only ours to replace when it is a workspace index.
+      // An arbitrary JSON file put there by the user used to be overwritten.
+      try {
+        const existing = JSON.parse(fs.readFileSync(workspacePath, "utf8")) as Record<string, unknown>;
+        const looksLikeIndex =
+          existing !== null &&
+          typeof existing === "object" &&
+          Array.isArray(existing.members) &&
+          Array.isArray(existing.links) &&
+          typeof existing.generatedAt === "string" &&
+          typeof existing.generator === "string";
+        if (!looksLikeIndex) {
+          return fail(
+            invocation.format,
+            workspacePath +
+              " exists and is not a workspace index; refusing to replace it. Remove it or choose another --out-dir."
+          );
+        }
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== "ENOENT") {
+          return fail(invocation.format, workspacePath + " could not be read; refusing to replace it: " + (error as Error).message);
+        }
       }
       const tempPath = `${workspacePath}.${process.pid}.${Date.now()}.tmp`;
       try {
@@ -3846,7 +3899,7 @@ export function watchPathsFor(config: ResolvedSnapshotConfig): WatchPaths {
  * Why `--watch` cannot work here, or `null` when it can.
  *
  * `fs.watch(dir, { recursive: true })` is only available on Linux from Node 20.13: before that it
- * throws `ERR_FEATURE_UNAVAILABLE_ON_PLATFORM`. The package declares `engines: >=18`, so a user can
+ * throws `ERR_FEATURE_UNAVAILABLE_ON_PLATFORM`. The package declares `engines: >=20`, so a user can
  * legitimately be running a Node that cannot honour this flag — and what they got was an uncaught
  * exception *after* the first snapshot had been written and "Watching for changes" printed, which
  * reads as a broken tool rather than as a version requirement.

@@ -78,7 +78,16 @@ export function assertServerSafeConfig(
     // because every server call site now also passes its root as `cliOptions.cwd`; an
     // absolute path or a `..` segment is a statement about the host, not the repository.
     const normalized = config.cwd.replace(/\\/g, "/");
-    if (path.isAbsolute(config.cwd) || normalized.split("/").includes("..")) {
+    // Drive-relative Windows paths (`C:../x`, `C:..\\x`) are not `path.isAbsolute`
+    // and do not contain a `..` segment once split on `/`; path.resolve then anchors
+    // them to the process cwd. Reject any drive prefix and every absolute form.
+    if (
+      normalized.includes("\0") ||
+      path.isAbsolute(config.cwd) ||
+      path.win32.isAbsolute(config.cwd) ||
+      /^[A-Za-z]:/.test(normalized) ||
+      normalized.split("/").includes("..")
+    ) {
       throw new Error(
         source +
           " sets cwd to " + config.cwd + ". The MCP and serve transports confine every run to " +
@@ -243,12 +252,15 @@ export function isResolvedConfig(value: unknown): value is ResolvedSnapshotConfi
     Array.isArray(candidate.kinds) &&
     Array.isArray(candidate.excludePatterns);
 
-  // `secretRules` is the discriminator: a `SnapshotConfig` expresses custom
-  // rules as `secrets.customPatterns`, never as a resolved `secretRules` array.
-  const secretRules = candidate.secretRules;
-  const hasCompiledRules =
-    Array.isArray(secretRules) &&
-    secretRules.every(
+  // `customSecretRules` is the discriminator: it is populated only by
+  // resolveConfig and is not a `SnapshotConfig` key, while `secretRules` is a
+  // documented user spelling. Using `secretRules` alone misclassified a
+  // fully-spelled user config as resolved and silently dropped every default
+  // redaction rule. `customSecretRules` may be empty, so check the array shape
+  // and each entry too.
+  const isCompiledRuleList = (rules: unknown): boolean =>
+    Array.isArray(rules) &&
+    rules.every(
       (rule) =>
         typeof rule === "object" &&
         rule !== null &&
@@ -256,6 +268,9 @@ export function isResolvedConfig(value: unknown): value is ResolvedSnapshotConfi
         (typeof (rule as { pattern?: unknown }).pattern === "string" ||
           (rule as { pattern?: unknown }).pattern instanceof RegExp)
     );
+  const hasCompiledRules =
+    isCompiledRuleList(candidate.secretRules) &&
+    isCompiledRuleList(candidate.customSecretRules);
 
   return (
     hasResolvedNumbers &&

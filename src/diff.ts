@@ -315,6 +315,9 @@ function comparableProblem(value: unknown): string | null {
     if (typeof (entry as Record<string, unknown>).relativePath !== "string") {
       return 'a "files" entry has no "relativePath"';
     }
+    if (typeof (entry as Record<string, unknown>).hashSha256 !== "string") {
+      return 'a "files" entry has no "hashSha256"';
+    }
   }
 
   const counts = candidate.counts;
@@ -328,6 +331,21 @@ function comparableProblem(value: unknown): string | null {
   }
 
   if (typeof candidate.generatedAt !== "string") return 'no "generatedAt"';
+  // describePayloadDiff reads the fingerprint, parts and layers; a minimal object
+  // used to pass the old guard and crash inside shortDigest()/for..of instead of
+  // naming the side. These are the fields the payload block cannot work without.
+  if (typeof candidate.fingerprint !== "string" || candidate.fingerprint.length !== 64) {
+    return 'no 64-character "fingerprint"';
+  }
+  if (candidate.parts !== undefined && !Array.isArray(candidate.parts)) {
+    return '"parts" is not an array';
+  }
+  if (
+    candidate.layers !== undefined &&
+    (candidate.layers === null || typeof candidate.layers !== "object" || Array.isArray(candidate.layers))
+  ) {
+    return '"layers" is not an object';
+  }
   return null;
 }
 

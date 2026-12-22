@@ -5,11 +5,11 @@ const PACKAGE_NAME = "codebase-snapshot";
 /**
  * Major version of the build that ships this skill.
  *
- * The verify step probes the floating `@latest` tag, so it may only compare the
- * major: the tag can lag or lead the release, and an exact patch would make the
- * skill's first instruction impossible to satisfy.
+ * The verify step probes the floating `@latest` tag, so it may not demand the
+ * exact patch: the tag can lag. Before 1.0 every minor can break, so the floor is
+ * the major.minor pair, not just the major (0.x made every major comparison 0).
  */
-const MAJOR_VERSION = GENERATOR_VERSION.split(".")[0];
+const MAJOR_MINOR = GENERATOR_VERSION.split(".").slice(0, 2).join(".");
 
 /** Name of the skill as agents see it (directory name, frontmatter `name`). */
 export const SKILL_NAME = "codebase-snapshot";
@@ -41,7 +41,7 @@ another model, and reading files one by one would not fit in context.
 
 ## Before you start
 
-This tool is a Node CLI. It needs **Node.js 18 or newer**. You do not need to install it
+This tool is a Node CLI. It needs **Node.js 20 or newer**. You do not need to install it
 globally, and you do not need to clone anything.
 
 **Pin a version** — \`npx ${PACKAGE_NAME}@${GENERATOR_VERSION} <command>\` — when you
@@ -54,11 +54,12 @@ do not assume the repository is broken.
 
 ## Step by step
 
-1. **Verify the tool.** Run \`npx ${PACKAGE_NAME}@latest --version\`. Expect \`v${MAJOR_VERSION}\` or
-   newer on stdout — compare the major version, not the patch, because the
-   \`@latest\` tag can lag this release. If what it prints is older, pin the exact
-   release (\`@${GENERATOR_VERSION}\`) instead of retrying. Empty output means you hit the
-   bare-spec problem above.
+1. **Verify the tool.** Run \`npx ${PACKAGE_NAME}@latest --version\`. Expect \`v${GENERATOR_VERSION}\`
+   or a newer release on the \`${MAJOR_MINOR}\` line. Before 1.0 every minor can break, so do
+   not accept an older minor merely because the major still says 0; the \`@latest\` tag can
+   lag this release. If what it prints is older, pin the exact release
+   (\`@${GENERATOR_VERSION}\`) instead of retrying. Empty output means you hit the bare-spec
+   problem above.
 
 2. **Read the contract, not the prose.** Run
    \`npx ${PACKAGE_NAME}@latest describe --format json\`. It returns the full machine
@@ -75,11 +76,11 @@ do not assume the repository is broken.
    does steps 4–6 in one go with defaults: it writes the config (an existing one is kept),
    adds the npm scripts and the devDependency, installs with the project's package manager,
    and generates. Use \`--no-install\` when the machine is offline or the user does not want
-   their lockfile touched. \`--autopilot\` does exactly the same thing from the default
-   command (\`npx ${PACKAGE_NAME}@latest --autopilot\`) and is the form to reach for when a
-   single invocation must both set the project up and produce the snapshot. Prefer the
-   explicit steps below when you need to control any of those, or when something fails and
-   you want to see which part.
+   their lockfile touched. \`--autopilot\` runs the same non-interactive first-run flow from
+   the default command (\`npx ${PACKAGE_NAME}@latest --autopilot\`), but setup-only flags
+   such as \`--install-hook\` and \`--no-install\` are not accepted on \`generate --autopilot\`.
+   Prefer the explicit steps below when you need to control any of those, or when something
+   fails and you want to see which part.
 
 4. **Configure (recommended).** Run \`npx ${PACKAGE_NAME}@latest init --yes\`. It detects
    the project shape, then writes a commented config file listing **every** setting at its
@@ -87,10 +88,11 @@ do not assume the repository is broken.
    MCP and serve commands refuse executable repository code. An existing executable config is
    preserved by \`--force\`. Pass
    \`--preset <name>\` only if detection is wrong; the preset names are in the contract.
-   Skipping this step is safe **at a terminal**: the first \`generate\` asks once, can write
-   the config for you and then generates. Unattended, a \`generate\` with no config exits 2 —
-   run this step, or \`--autopilot\`, or pass \`--no-config\` to run deliberately on the
-   built-in defaults.
+   Skipping this step is safe **at a terminal** when you run the bare command: it asks once,
+   can write the config for you and then generates. Unattended, a bare invocation with no
+   config exits 2. An explicit \`generate\` is treated as an instruction to run on the
+   built-in defaults — pass \`--no-config\` to say that deliberately, or run this step or
+   \`--autopilot\` when the project needs a config.
 
 5. **Generate.** Run \`npx ${PACKAGE_NAME}@latest generate\`. Expect exit 0 and a
    \`./snapshot/\` directory. If you need a different location use \`--out-dir <path>\`; if
@@ -157,12 +159,14 @@ any of this to get a good first snapshot.
   refuses to replace a directory it did not create. Never point \`--out-dir\` at source
   code; if you see \`Refusing to replace outDir\`, choose a new directory rather than
   deleting anything.
-- **Exit 2 is a usage error**, not a failure of the repository. Re-read the contract
-  before retrying.
-- **A first run refuses rather than guessing.** In a project with no config and no previous
-  snapshot, \`generate\` without a terminal exits 2 instead of silently using defaults. That
-  is deliberate: say which set-up you want (\`--autopilot\`, \`init --yes\`, or \`--no-config\`)
-  rather than retrying the same command.
+- **Exit 2 is not just a usage error.** It covers a bad flag or value, an unconfigured
+  bare first run with no terminal, \`update\` when the registry is unreachable, and
+  \`health --strict\` on a critical failure. Re-read the contract before retrying.
+- **A bare first run refuses rather than guessing.** In a project with no config and no
+  previous snapshot, the bare command without a terminal exits 2 instead of silently using
+  defaults. Naming \`generate\` is an instruction to run on the built-in defaults; pass
+  \`--no-config\` to say that deliberately, or ask for \`--autopilot\` / \`init --yes\` when the
+  project needs a config.
 - **\`--format json\` keeps stdout pure.** Progress goes to stderr, so \`stdout\` is safe to
   pipe into a JSON parser.
 
@@ -171,8 +175,9 @@ any of this to get a good first snapshot.
 Run \`npx ${PACKAGE_NAME}@latest skill --install\`. It writes this skill into the three
 registries agent tools read by name — \`.agents/skills/${SKILL_NAME}/SKILL.md\`,
 \`.claude/skills/${SKILL_NAME}/SKILL.md\` and \`.cursor/rules/${SKILL_NAME}.mdc\` — and appends
-exactly those files to \`.gitignore\`, so the install leaves nothing untracked. Pass \`--with-mcp\`
-to also merge a \`${PACKAGE_NAME}\` server entry into \`.mcp.json\`. It is idempotent, and it refuses
+exactly those three files to \`.gitignore\`. Pass \`--with-mcp\` to also merge a
+\`${PACKAGE_NAME}\` server entry into \`.mcp.json\`; that file is your project's MCP config and is
+not added to \`.gitignore\`, so commit it if the team should share it. It is idempotent, and it refuses
 a target that resolves outside the repository, so a linked \`.claude/\` cannot be used to write elsewhere.
 
 It never writes \`AGENTS.md\`. That file is the repository's own agent contract — build

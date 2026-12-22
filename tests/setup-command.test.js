@@ -290,3 +290,19 @@ test("setup --dry-run --install-hook writes no hook", (t) => {
     "a dry run writes nothing, and that includes the hook"
   );
 });
+
+test("init --dry-run --install-hook writes no hook", (t) => {
+  const dir = makeRepo(t, { "src/a.ts": "export const a = 1;\n" });
+  fs.mkdirSync(path.join(dir, ".git", "hooks"), { recursive: true });
+  const result = spawnSync(
+    process.execPath,
+    [BIN, "init", "--yes", "--dry-run", "--install-hook", "--cwd", dir],
+    { encoding: "utf8" }
+  );
+  assert.equal(result.status, 0, `${result.stdout}\n${result.stderr}`);
+  assert.equal(
+    fs.existsSync(path.join(dir, ".git", "hooks", "pre-commit")),
+    false,
+    "init --dry-run must not install a hook"
+  );
+});

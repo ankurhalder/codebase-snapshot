@@ -3,6 +3,7 @@ name: CodeQL
 # Code scanning is one of the maintenance signals Glama reads. It also gives the repository a
 # second, independent look at the TypeScript source on every push to main.
 on:
+  pull_request:
   push:
     branches: [main]
   schedule:

@@ -22,7 +22,8 @@ permissions:
   id-token: write
 
 concurrency:
-  group: npm-publish-train
+  # The same group as publish.yml: a train must not overlap a milestone publish.
+  group: npm-publish
   cancel-in-progress: false
 
 jobs:
@@ -53,8 +54,15 @@ jobs:
             TAG="v$V"
             echo "::group::publishing $V"
             git checkout --force "$TAG"
+            MANIFEST_VERSION="$(npm pkg get version | tr -d '"')"
+            if [ "$MANIFEST_VERSION" != "$V" ]; then
+              echo "::error::tag $TAG has manifest version $MANIFEST_VERSION, not $V; refusing to publish"
+              exit 1
+            fi
             npm ci --no-audit --no-fund
-            npm run build
+            # The tag was never necessarily verified; prove the exact tagged tree
+            # with the full release gate before uploading.
+            npm run verify
             if npm view "codebase-snapshot@$V" version >/dev/null 2>&1; then
               echo "codebase-snapshot@$V is already on the registry; skipping"
             elif [ "$DRY_RUN" = "true" ]; then

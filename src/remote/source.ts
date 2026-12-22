@@ -409,6 +409,14 @@ function gitEnvironment(token: string | null | undefined, host: string): NodeJS.
  * and an option called `dest` must not silently turn into "recursively delete this path".
  */
 export async function cloneRepository(source: RemoteSource, options: CloneOptions): Promise<CloneResult> {
+  // Host policy belongs to this public entry point, not to every caller. The CLI and
+  // web server used to remember `assertPublicHost` themselves; a library consumer or
+  // a future call site could clone a DNS name that resolves to loopback/RFC1918.
+  if (source.kind === "https") {
+    await assertPublicHost(source.host, options.allowPrivate === true);
+  } else if (source.kind === "file" && options.allowPrivate !== true) {
+    throw new Error("file: sources require allowPrivate");
+  }
   const log = options.log ?? (() => {});
   const dest = path.resolve(options.dest);
   const existed = fs.existsSync(dest);

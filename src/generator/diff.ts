@@ -193,7 +193,8 @@ function fullFileRedactions(
   newPath: string,
   oldPath: string,
   rules: readonly SecretRule[],
-  readOld?: (relativePath: string) => string | null
+  readOld?: (relativePath: string) => string | null,
+  readNew?: (relativePath: string) => string | null
 ): FileRedactions | null {
   const inside = (relativePath: string): string | null => {
     const absolute = path.resolve(cwd, relativePath);
@@ -204,12 +205,20 @@ function fullFileRedactions(
     return absolute;
   };
   let newText: string | null = null;
-  const absolute = inside(newPath);
-  if (absolute !== null) {
+  if (readNew !== undefined) {
     try {
-      if (fs.lstatSync(absolute).isFile()) newText = fs.readFileSync(absolute, "utf8");
+      newText = readNew(newPath);
     } catch {
       newText = null;
+    }
+  } else {
+    const absolute = inside(newPath);
+    if (absolute !== null) {
+      try {
+        if (fs.lstatSync(absolute).isFile()) newText = fs.readFileSync(absolute, "utf8");
+      } catch {
+        newText = null;
+      }
     }
   }
   let oldText: string | null = null;
@@ -233,9 +242,10 @@ function maskHunkAgainstFullFile(
   oldPath: string,
   cwd: string,
   rules: readonly SecretRule[],
-  readOld?: (relativePath: string) => string | null
+  readOld?: (relativePath: string) => string | null,
+  readNew?: (relativePath: string) => string | null
 ): string {
-  const redactions = fullFileRedactions(cwd, sourcePath, oldPath, rules, readOld);
+  const redactions = fullFileRedactions(cwd, sourcePath, oldPath, rules, readOld, readNew);
   if (redactions === null) return section;
   const lines = section.split("\n");
   let oldLine = 0;
@@ -287,6 +297,7 @@ export function filterAndRedactDiff(
     excluded?: (relativePath: string) => boolean;
     cwd?: string;
     readOld?: (relativePath: string) => string | null;
+    readNew?: (relativePath: string) => string | null;
   } = {}
 ): FilteredDiff {
   const sections: string[] = [];
@@ -338,7 +349,8 @@ export function filterAndRedactDiff(
             oldPath,
             options.cwd,
             secretRules,
-            options.readOld
+            options.readOld,
+            options.readNew
           )
     );
   }
@@ -366,16 +378,26 @@ export function generateDiffReport(
     [
       "Staged",
       ["diff", "--cached", "--no-color", "--no-ext-diff", "--no-textconv", "--relative"],
-      "HEAD",
+      "HEAD:",
     ],
   ];
   for (const [title, args, oldRef] of commands) {
     const result = runGit(cwd, args);
     if (!result.ok || result.out.trim() === "") continue;
     const readOld = (relativePath: string): string | null => {
-      const shown = runGit(cwd, ["show", oldRef + relativePath]);
+      const shown = runGit(cwd, ["show", oldRef + "./" + relativePath.replace(/\\/g, "/")]);
       return shown.ok ? shown.out : null;
     };
+    // The named ref gives the old side: the index for an unstaged diff, HEAD
+    // for a staged one. The new side of a staged diff is the index blob, not
+    // the worktree, which may have moved on since staging.
+    const readNew =
+      title === "Staged"
+        ? (relativePath: string): string | null => {
+            const shown = runGit(cwd, ["show", ":./" + relativePath.replace(/\\/g, "/")]);
+            return shown.ok ? shown.out : null;
+          }
+        : undefined;
     // One section per file. Filtering whole sections (rather than redacting a path) is the only
     // way a tracked .env can be kept out of the report: the diff body is the secret.
     const rawSections = result.out.split(/(?=^diff --git )/m).filter((section) => section.length > 0);
@@ -438,7 +460,8 @@ export function generateDiffReport(
         oldPath,
         cwd,
         options.secretRules ?? [],
-        readOld
+        readOld,
+        readNew
       );
       const chunk = truncateToBytes(redactedSection, remaining);
       if (chunk.isTruncated) truncated = true;

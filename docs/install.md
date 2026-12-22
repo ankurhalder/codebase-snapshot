@@ -3,7 +3,7 @@
 `codebase-snapshot` is published to the public npm registry, so it installs with
 **any** npm-compatible client. There is no second registry to add and nothing to configure.
 
-Requires **Node.js 18 or newer**.
+Requires **Node.js 20 or newer**.
 
 ## One command
 
@@ -117,8 +117,9 @@ npx codebase-snapshot skill --install
 
 That writes `.agents/skills/codebase-snapshot/SKILL.md`,
 `.claude/skills/codebase-snapshot/SKILL.md` and `.cursor/rules/codebase-snapshot.mdc`, and adds
-all three to `.gitignore` so the install leaves nothing untracked. Add `--with-mcp` to merge a
-server entry into `.mcp.json`. It does not touch `AGENTS.md`: that file is your project's own agent
+all three to `.gitignore`. Add `--with-mcp` to merge a server entry into `.mcp.json`; that file is
+your project's MCP config and is **not** gitignored, so commit it if the team should share it. It
+does not touch `AGENTS.md`: that file is your project's own agent
 contract. To put the skill there, print it and paste it —
 `npx codebase-snapshot skill >> AGENTS.md`. See
 [Using this with an AI agent](agent.md).
@@ -127,7 +128,7 @@ contract. To put the skill there, print it and paste it —
 
 Every client below installs the published package and runs it successfully. The automated gate
 does not reinstall the package under any of these runners — it runs the test suite with npm on
-Node 18, 20 and 22 — so a break specific to yarn, pnpm or bun can reach a release. The table
+Node 20, 22 and 24 — so a break specific to yarn, pnpm or bun can reach a release. The table
 records what has been verified, not a CI result.
 
 | Client | Run installed binary with |
@@ -180,13 +181,14 @@ npx codebase-snapshot generate     # rewrite the snapshot with the new version
 after an upgrade so the snapshot, and the version it records, match the build you are now
 running.
 
-A snapshot written by **3.0.0 or earlier** is refused rather than replaced: its
-`.codebase-snapshot` marker has no per-snapshot id, so the current build cannot prove it wrote
-the directory. Delete the old snapshot directory and generate again.
+A snapshot directory from a build whose `.codebase-snapshot` marker has no per-snapshot id or
+matching manifest digest is refused rather than replaced: the current build cannot prove it wrote
+the directory. Delete that old snapshot directory and generate again.
 
-See [CHANGELOG](../CHANGELOG.md) for breaking changes — 3.0.0 removed nothing, but it briefly
-did in error; 4.0.0 restored the `snap` alias, and 0.9.2 replaced that alias with `snapshot`
-when the version line was restarted.
+The package moved from the scoped `@ankurhalder/codebase-snapshot` name (last release `4.4.1`)
+to the unscoped `codebase-snapshot` name and restarted at `0.9.0`; see [CHANGELOG](../CHANGELOG.md)
+for the full history. The two bin names are `codebase-snapshot` and `snapshot`; there is no `snap`
+alias.
 
 ## Uninstalling
 

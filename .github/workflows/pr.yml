@@ -33,7 +33,9 @@ jobs:
       # One failing version must not cancel the others: the point is to learn which versions work.
       fail-fast: false
       matrix:
-        node: [18, 20, 22]
+        # Node 18 is end-of-life and the test harness uses `t.after`, which
+        # 18.3 lacks; the declared floor is Node 20, tested here with 22 and 24.
+        node: [20, 22, 24]
     steps:
       # Third-party actions are pinned to full commit SHAs (with the release version in a trailing
       # comment), exactly as in `publish.yml`: a moved tag must not be able to change what runs
