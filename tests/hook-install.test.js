@@ -76,6 +76,17 @@ test("someone else's hook is never touched", (t) => {
   );
 });
 
+test("a foreign hook that merely mentions the marker is never overwritten", (t) => {
+  const dir = tempDir(t);
+  const hookPath = hookPathOf(dir);
+  fs.mkdirSync(path.dirname(hookPath), { recursive: true });
+  const foreign = "#!/bin/sh\n# mentions " + HOOK_MARKER + " in a comment\necho hand-written\n";
+  fs.writeFileSync(hookPath, foreign, "utf8");
+  const result = installPreCommitHook(dir);
+  assert.equal(result.written, false);
+  assert.equal(fs.readFileSync(hookPath, "utf8"), foreign);
+});
+
 test("a worktree's .git file is followed to the real git directory", (t) => {
   const dir = tempDir(t);
   // A worktree or submodule has `.git` as a file containing a gitdir: line. Writing to

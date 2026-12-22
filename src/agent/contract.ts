@@ -23,7 +23,9 @@ const PACKAGE_NAME = "codebase-snapshot";
  * tag can lag the release (npm propagation) or lead it, so an exact patch in an
  * `expect` makes the contract's own first step impossible to pass.
  */
-const MAJOR_VERSION = GENERATOR_VERSION.split(".")[0];
+// Before 1.0 every minor can break, so a check against the floating @latest tag must
+// compare major.minor, not just the major (which is 0 for every 0.x release).
+const MAJOR_MINOR = GENERATOR_VERSION.split(".").slice(0, 2).join(".");
 
 /**
  * The machine-readable description of this tool.
@@ -236,7 +238,7 @@ export function buildAgentContract(): AgentContract {
       "Turns a repository into an LLM-ready snapshot: code packed into size-budgeted " +
       "markdown parts, plus a manifest, a project tree, navigation and a secret audit. " +
       "Auto-detects the project shape (framework, language, monorepo, docs, infra).",
-    requires: { node: ">=18.0.0", dependencies: ["typescript"] },
+    requires: { node: ">=18.3.0", dependencies: ["typescript"] },
     invocation: {
       oneShot: `npx ${PACKAGE_NAME}@latest`,
       installed: "npx codebase-snapshot",
@@ -256,14 +258,14 @@ export function buildAgentContract(): AgentContract {
         step: 1,
         id: "verify",
         run: `npx ${PACKAGE_NAME}@latest --version`,
-        // The requirement is the major version; the exact build is context. A
+        // The requirement is the major.minor line; the exact build is context. A
         // floating tag may print a different patch today than next week, and an agent
         // must not conclude that a working tool is broken because of a patch.
         expect:
-          `prints v${MAJOR_VERSION} or newer on stdout and exits 0 ` +
-          `(this build is v${GENERATOR_VERSION}: compare the major version, not the patch)`,
+          `prints v${MAJOR_MINOR} or newer on stdout and exits 0 ` +
+          `(this build is v${GENERATOR_VERSION}: compare major.minor before 1.0, not the patch)`,
         notes:
-          "If it prints an older major than this contract's, the @latest tag is behind the release: " +
+          "If it prints an older major.minor than this contract's, the @latest tag is behind the release: " +
           `pin the exact version with \`npx ${PACKAGE_NAME}@${GENERATOR_VERSION} --version\` instead of retrying @latest. ` +
           "If it prints nothing, clear the npm cache and retry, or use `npx -p <pkg> codebase-snapshot`.",
       },
@@ -318,8 +320,10 @@ export function buildAgentContract(): AgentContract {
         aliases: ["default"],
         summary:
           "Write the snapshot. This is the command you normally want. In a project with no " +
-          "configuration, a terminal asks once and sets the project up first; without a terminal " +
-          "it exits 2 and names `--autopilot` and `init --yes`.",
+          "configuration, the bare command asks once at a terminal and sets the project up first; " +
+          "without a terminal it exits 2 and names `--autopilot` and `init --yes`. Naming the " +
+          "command (`generate`) is an instruction to run on the built-in defaults, so it continues " +
+          "without a config unless `--autopilot` asks for setup.",
         positionals: [],
         exits: [0, 1, 2],
       },
@@ -466,13 +470,13 @@ export function buildAgentContract(): AgentContract {
           "snapshot as a zip. The same process serves MCP at POST /mcp with the same bearer " +
           "token, which is generated on first run and printed.",
         positionals: [],
-        exits: [0, 1],
+        exits: [0, 1, 2],
       },
     ],
     exitCodes: {
       "0": "success (and validate: no drift)",
       "1": "drift detected, or generation refused/failed (nothing was written)",
-      "2": "usage error: unknown flag/command, bad value, wrong argument count",
+      "2": "usage error (unknown flag/command, bad value, wrong argument count), an unconfigured bare first run with no terminal, update when the registry is unreachable, and health --strict when a critical check fails",
     },
     options: [
       {
@@ -609,7 +613,10 @@ export function buildAgentContract(): AgentContract {
         type: "number",
         default: 12000,
         appliesTo: optionAppliesTo("max-tokens"),
-        summary: "brief only: token budget for the assembled brief.",
+        summary:
+          "brief only: budget for the selected source windows. The trust/impact/diff preamble and " +
+          "the omission list are not counted; usedTokens reports the whole document and overBudget " +
+          "is true when it exceeds this number.",
       },
       {
         flag: "--lines-per-file",
@@ -668,7 +675,9 @@ export function buildAgentContract(): AgentContract {
         type: "boolean",
         default: false,
         appliesTo: optionAppliesTo("include-monolith"),
-        summary: "Also write full-codebase.json and full-codebase.md.",
+        summary:
+          "Also write full-codebase.json and full-codebase.md. validate accepts the flag for config-digest " +
+          "parity only and writes no file.",
       },
       {
         flag: "--include-sensitive-files",
@@ -758,7 +767,8 @@ export function buildAgentContract(): AgentContract {
         appliesTo: optionAppliesTo("sarif"),
         summary:
           "Also write reports/audit.sarif (SARIF 2.1.0) so a CI security gate can read the redaction " +
-          "findings. The matched value is never included.",
+          "findings. The matched value is never included. validate accepts the flag only for " +
+          "config-digest parity and writes no file.",
       },
       {
         flag: "--remote",
@@ -919,9 +929,10 @@ export function buildAgentContract(): AgentContract {
         default: "unset",
         appliesTo: optionAppliesTo("pack"),
         summary:
-          "Also write one full-repository file: `single` = full-codebase.md, `json` = " +
+          "generate: write one full-repository file: `single` = full-codebase.md, `json` = " +
           "full-codebase.json, `xml` = full-codebase.xml. Unset keeps the historical " +
-          "--include-monolith pair; a named pack is gated by --max-monolith-bytes like the pair.",
+          "--include-monolith pair; a named pack is gated by --max-monolith-bytes like the pair. " +
+          "validate accepts the flag only for config-digest parity and writes no file.",
       },
       {
         flag: "--slice",
@@ -960,7 +971,8 @@ export function buildAgentContract(): AgentContract {
         summary:
           "Also write reports/diff.md: the unstaged and staged diff, with the command that produced " +
           "each, bounded to 200 KiB and truncated with a note. Absent when there is no change; " +
-          "outside a git repository the run warns and writes nothing.",
+          "outside a git repository the run warns and writes nothing. validate accepts the flag only " +
+          "for config-digest parity and writes no file.",
       },
       {
         flag: "--include-logs",
@@ -969,7 +981,8 @@ export function buildAgentContract(): AgentContract {
         appliesTo: optionAppliesTo("include-logs"),
         summary:
           "Also write reports/log.md: the last n commits (1-500), one line each, newest first. " +
-          "Outside a git repository the run warns and writes nothing.",
+          "Outside a git repository the run warns and writes nothing. validate accepts the flag only " +
+          "for config-digest parity and writes no file.",
       },
       {
         flag: "--token-tree",
@@ -978,7 +991,8 @@ export function buildAgentContract(): AgentContract {
         appliesTo: optionAppliesTo("token-tree"),
         summary:
           "Also write reports/tokens.md: per-file token estimates sorted by cost, with directory " +
-          "rollups. The same estimate the manifest carries, broken down.",
+          "rollups. The same estimate the manifest carries, broken down. validate accepts the flag only " +
+          "for config-digest parity and writes no file.",
       },
       {
         flag: "--strict",

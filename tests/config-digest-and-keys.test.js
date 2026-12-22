@@ -6,6 +6,8 @@ import test from "node:test";
 
 import {
   configDigest,
+  generateSnapshot,
+  isResolvedConfig,
   loadConfigFileDetailed,
   resolveConfig,
 } from "../dist/index.js";
@@ -136,4 +138,35 @@ test("the settings that change emitted bytes move the digest", (t) => {
   assert.equal(configDigest(plain), configDigest(again));
   const explicitDefault = resolve(dir, { stripComments: false, logCount: 20 });
   assert.equal(configDigest(plain), configDigest(explicitDefault), "an explicit default is the default");
+});
+
+test("a fully spelled user config with secretRules is not mistaken for a resolved config", (t) => {
+  const dir = tempDir(t);
+  fs.writeFileSync(
+    path.join(dir, "leak.ts"),
+    'export const aws = "AKIAIOSFODNN7EXAMPLE";\nexport const custom = "CUSTOMSECRET123";\n'
+  );
+  const raw = {
+    cwd: dir,
+    outDir: "snapshot",
+    tmpDir: "snapshot.tmp",
+    maxPartBytes: 307200,
+    largeFileBytes: 307200,
+    previewHeadLines: 80,
+    previewTailLines: 40,
+    includeMonolith: false,
+    includeSensitiveFiles: false,
+    layers: [],
+    kinds: [],
+    excludePatterns: [],
+    secretRules: [{ rule: "custom-demo", pattern: "CUSTOMSECRET[0-9]+" }],
+    preset: "node-lib",
+  };
+  assert.equal(isResolvedConfig(raw), false, "a user config is never the resolved shape");
+  const manifest = generateSnapshot(raw);
+  assert.equal(manifest.validation.status, "passed", manifest.validation.errors.join("; "));
+  const part = fs.readFileSync(path.join(dir, "snapshot", "parts", "part-001.md"), "utf8");
+  assert.equal(part.includes("AKIAIOSFODNN7EXAMPLE"), false, "default redaction rules must survive");
+  assert.equal(part.includes("CUSTOMSECRET123"), false, "custom rules must apply too");
+  assert.match(part, /REDACTED/);
 });

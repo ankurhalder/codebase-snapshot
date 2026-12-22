@@ -143,7 +143,17 @@ test("a pull request runs the same verify gate a release does", () => {
     "the gate must run on pull requests and on pushes to main"
   );
   assert.match(workflow, /runs-on: ubuntu-latest/);
-  assert.match(workflow, /node: \[18, 20, 22\]/, "the same supported Node versions as the release");
+  assert.match(
+    workflow,
+    /node: \["18\.3\.0", 18, 20, 22\]/,
+    "the same supported Node versions as the release, including the exact 18.3.0 floor"
+  );
+  const publish = readRepoFile(".github/workflows/publish.yml");
+  assert.match(
+    publish,
+    /node: \["18\.3\.0", 18, 20, 22\]/,
+    "the release matrix must test the same floor"
+  );
   assert.match(workflow, /run: npm ci/);
   assert.match(workflow, /run: npm run verify/, "the gate must be the repository's real gate");
   assert.doesNotMatch(workflow, /npm publish/, "the publish job belongs to publish.yml alone");

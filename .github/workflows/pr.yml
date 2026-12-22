@@ -33,7 +33,10 @@ jobs:
       # One failing version must not cancel the others: the point is to learn which versions work.
       fail-fast: false
       matrix:
-        node: [18, 20, 22]
+        # 18.3.0 is the floor the package actually declares: util.parseArgs and
+        # closeAllConnections do not exist in 18.0-18.2. Testing only latest 18.x
+        # could never catch a regression below that floor.
+        node: ["18.3.0", 18, 20, 22]
     steps:
       # Third-party actions are pinned to full commit SHAs (with the release version in a trailing
       # comment), exactly as in `publish.yml`: a moved tag must not be able to change what runs

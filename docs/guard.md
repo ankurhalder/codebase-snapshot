@@ -41,10 +41,10 @@ Claude Code and Qoder install the `PostToolUse` hook together with the plugin; C
 when the policy says to. A host without a marketplace can copy `~/.agents/skills/change-guard`
 and use the hook block below.
 
-The hook runs a pinned CLI, so the machine needs Node.js 18+ and `npx`:
+The hook runs a pinned CLI, so the machine needs Node.js 18.3+ and `npx`:
 
 ~~~bash
-npx -y codebase-snapshot@0.23.0 --version
+npx -y codebase-snapshot@0.24.0 --version
 ~~~
 
 ## Run it
@@ -61,12 +61,13 @@ With no options it checks the working tree against `HEAD`. The output is small o
 Change Guard: 3 gap(s) in this change
   consumer  src/api.ts (1 hop, relative-import, via src/auth.ts)
   test      tests/auth.test.ts (test: src/auth.ts)
-  docs      src/public-api.ts (newApi)
+  docs      src/public-api.ts (documentation: newApi)
   coverage: complete · confidence: file-import
 ~~~
 
 Consumer, test and route gaps name a path outside the change; a file the change already touched
-is never reported again. A documentation gap names the changed public file and the exported symbols
+is not reported again as a consumer, test or route. A documentation gap is the exception: it names
+the changed public file and the exported symbols
 that no Markdown/reStructuredText/AsciiDoc file mentions. Docs are checked only when the repository
 has a documentation surface, and only exported symbols of at least three characters are considered,
 so the signal stays small. `confidence` is `symbol-pruned` only when a diff seeded symbol-level
@@ -101,7 +102,7 @@ The plugin install above already wires this hook. Use this block only for a manu
         "hooks": [
           {
             "type": "command",
-            "command": "npx -y codebase-snapshot@0.23.0 guard --hook claude",
+            "command": "npx -y codebase-snapshot@0.24.0 guard --hook claude",
             "timeout": 10
           }
         ]
@@ -120,7 +121,7 @@ The plugin install above already wires this hook. Use this block only for a manu
     "postToolUse": [
       {
         "type": "command",
-        "command": "npx -y codebase-snapshot@0.23.0 guard --hook copilot",
+        "command": "npx -y codebase-snapshot@0.24.0 guard --hook copilot",
         "timeoutSec": 10
       }
     ]
@@ -139,7 +140,7 @@ The plugin install above already wires this hook. Use this block only for a manu
         "hooks": [
           {
             "type": "command",
-            "command": "npx -y codebase-snapshot@0.23.0 guard --hook codex",
+            "command": "npx -y codebase-snapshot@0.24.0 guard --hook codex",
             "timeout": 10
           }
         ]

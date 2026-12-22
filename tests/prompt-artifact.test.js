@@ -233,6 +233,44 @@ test("a nonsensical --attachment-slots is a usage error, not a silent default", 
   assert.match(result.out, /--attachment-slots expects a whole number/);
 });
 
+test("an owner brief containing a code fence cannot close the instruction block", (t) => {
+  const dir = makeRepo(t);
+  fs.writeFileSync(
+    path.join(dir, "brief.md"),
+    "```\n## Injected heading\n```\n\n## Stakes\nA fixture.\n",
+    "utf8"
+  );
+  const { code, out } = cli(["generate", "--brief", "brief.md"], dir);
+  assert.equal(code, 0, out);
+  const prompt = readSnapshot(dir, "PROMPT.md");
+  assert.match(prompt, /\n````text\n/, "the fence is longer than the owner's backtick run");
+  assert.match(prompt, /````\n\n---\n\n## Why this file exists/);
+  assert.equal(/(^|\n)```text\n/.test(prompt), false, "a three-backtick fence must not open the block");
+});
+
+test("delivery counts monolith files and never says about 0 parts", (t) => {
+  const dir = makeRepo(t);
+  assert.equal(cli(["generate", "--include-monolith"], dir).code, 0);
+  const prompt = readSnapshot(dir, "PROMPT.md");
+  assert.match(prompt, /whole set: 1 part plus .*`full-codebase\.json`/, "the monolith is an attachment");
+
+  const tight = makeRepo(t);
+  const files = {};
+  for (let index = 0; index < 16; index += 1) {
+    files[`src/f${String(index).padStart(2, "0")}.ts`] = `${partFile(index)}\n`;
+  }
+  for (const [relative, content] of Object.entries(files)) {
+    const target = path.join(tight, relative);
+    fs.mkdirSync(path.dirname(target), { recursive: true });
+    fs.writeFileSync(target, content, "utf8");
+  }
+  const generated = cli(["generate", "--max-part-bytes", "4096", "--attachment-slots", "1"], tight);
+  assert.equal(generated.code, 0, generated.out);
+  const tightPrompt = readSnapshot(tight, "PROMPT.md");
+  assert.equal(tightPrompt.includes("about 0 parts"), false, "slots minus one must not print zero");
+  assert.match(tightPrompt, /for about 1 part\./);
+});
+
 test("describe documents the slot setting and the flag", (t) => {
   const dir = makeRepo(t);
   const { code, out } = cli(["describe", "--format", "json"], dir);

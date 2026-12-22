@@ -13,9 +13,9 @@ name: Publish to NPM
 # same code path the release takes.
 #
 # Since 4.3.0 that gate runs on **every supported Node version**, not just the developer's: the
-# package says `engines: >=18` and until that release no run had ever executed on 18 or 20. Three
-# jobs of about two minutes per release is the price of that claim being true; the publish job
-# cannot start until all three pass.
+# package says `engines: >=18.3.0` and until that release no run had ever executed on old Node
+# versions. The matrix includes the exact floor, 18.3.0, as well as the latest 18/20/22; the
+# publish job cannot start until every one passes.
 on:
   release:
     types: [published]
@@ -40,7 +40,7 @@ jobs:
       # One failing version must not cancel the others: the point is to learn which versions work.
       fail-fast: false
       matrix:
-        node: [18, 20, 22]
+        node: ["18.3.0", 18, 20, 22]
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

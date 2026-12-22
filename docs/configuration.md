@@ -261,11 +261,11 @@ export default {
   removeEmptyLines: false,  // drop blank lines; line numbers move, and each file records emptyLinesRemoved
   logCount: 20,             // commits in reports/log.md when `log` is on (1–500)
   pack: null,               // "single" | "xml" | "json": one full-repository file
+  sarif: false,             // reports/audit.sarif; top-level, not under artifacts
   artifacts: {
     diff: false,            // reports/diff.md, bounded to 200 KiB; absent when the tree is clean
     log: false,             // reports/log.md
     tokenTree: false,       // reports/tokens.md
-    sarif: false,           // reports/audit.sarif
   },
 };
 ```
@@ -427,8 +427,9 @@ Redaction is **fail-closed**, so most placeholders are indistinguishable from se
 live key would be, and a test fixture literal such as `process.env.X_SECRET = "test-value"` is
 masked too. That is the intended trade-off — the alternative is guessing which values are
 throwaway — and it is worth knowing before you hand the snapshot to a model and find the template
-less readable than the original. To narrow it, remove a rule by name with
-`disableDefaultPatterns: true` plus your own `customPatterns`.
+less readable than the original. To narrow it, set `disableDefaultPatterns: true` and list
+**every** rule you still want in `customPatterns` (or `secretRules`); there is no per-rule removal
+by name.
 
 The exception is a **whole value** that is one of the conventional placeholder shapes. The list
 is exhaustive and lives in `PLACEHOLDER_PATTERNS` in `src/security/redact.ts`:
@@ -439,12 +440,12 @@ is exhaustive and lives in `PLACEHOLDER_PATTERNS` in `src/security/redact.ts`:
 | `your-…` / `your_…` | `your-api-key-here`, `your_api_key` |
 | `example` / `sample`, optionally followed by more words | `example-token`, `sample-value` |
 | a single `<…>` (the closing bracket may be missing) | `<fine-grained PAT>`, `<missing-bracket` |
-| three or more dots | `...`, `sk-...` |
-| four or more `x`, `X` or `*` | `xxxx`, `****` |
+| three or more dots, alone or after a short prefix | `...`, `sk-...` |
+| three or more `x`, `X` or `*` | `xxx`, `xxxx`, `****` |
 
 Everything else is masked, including `replace-with-…` — the rule keys on the `-me` — and any real
-credential that merely contains the word "example". This list is the only exemption; there is no
-entropy heuristic behind it.
+credential that merely contains the word "example". This list is the whole placeholder exemption
+(the `${…}` reference exemption below is separate); there is no entropy heuristic behind it.
 
 A second shape that is *not* masked is a value that is a single `${…}` reference and nothing else —
 `password: "${DB_PASSWORD}"`, `` `${process.env.TOKEN}` `` — because that is an expression and
@@ -581,6 +582,9 @@ const config = {
   // ── Project ──────────────────────────────────────────────
   preset: "detected",            // "detected" auto-detects; or name one of the 25
   branch: "main",                // recorded when git cannot report one, and marked branchFromGit: false
+  cwd: ".",                      // repository root; CLI --cwd overrides it
+  brief: null,                   // optional path to the owner-written PROMPT.md half
+  promptTask: "audit",           // audit | review | explain
 
   // ── Output ───────────────────────────────────────────────
   outDir: "snapshot",
@@ -596,9 +600,14 @@ const config = {
   previewHeadLines: 80,
   previewTailLines: 40,
   budgets: { default: "300k", byLayer: {} },
+  maxParts: null,                // experimental fixed part count; null = off
 
   // ── Scope and compression ────────────────────────────────
   skeleton: false,               // replace function bodies with { /* ... */ }
+  stripComments: false,          // remove comments from JS/TS bodies; line numbers preserved
+  removeEmptyLines: false,       // drop blank lines; line numbers move and are flagged
+  logCount: 20,                  // commits in reports/log.md when log is on (1-500)
+  pack: null,                    // "single" | "json" | "xml": one full-repository file
   sarif: false,                  // also write reports/audit.sarif (SARIF 2.1.0)
   changedSince: null,            // only files changed since this git ref
   staged: false,                 // only what is staged in the index
@@ -620,6 +629,7 @@ const config = {
   // ── Safety ───────────────────────────────────────────────
   includeSensitiveFiles: false,
   secrets: { customPatterns: [], disableDefaultPatterns: false },
+  secretRules: [],               // alias for custom rules; { rule, pattern } entries
 
   // ── Artifacts ────────────────────────────────────────────
   artifacts: {
@@ -630,10 +640,13 @@ const config = {
     navigation: true,
     projectTree: true,
     audit: true,
+    diff: false,
+    log: false,
+    tokenTree: false,
     monolith: false,
   },
   maxMonolithBytes: null,        // skip the monolith above this size
-  includeMonolith: false,        // top-level switch; the artifacts entry wins
+  includeMonolith: false,        // top-level spelling of artifacts.monolith; either asks for it
 
   // ── Advanced ─────────────────────────────────────────────
   hooks: {},

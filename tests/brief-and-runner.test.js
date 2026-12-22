@@ -260,10 +260,31 @@ test("brief caps large diffs and labels truncated file windows honestly", (t) =>
   assert.equal(res.status, 0, res.stderr);
   const parsed = JSON.parse(res.stdout);
   assert.ok(parsed.usedTokens <= 500 || parsed.markdown.includes("diff truncated"), `used=${parsed.usedTokens}`);
+  assert.equal(parsed.overBudget, parsed.usedTokens > 500, "overBudget reports the actual total");
   const win = run(root, ["brief", "--paths", "src/big.ts", "--lines-per-file", "10", "--format", "json"]);
   assert.equal(win.status, 0, win.stderr);
   const winJson = JSON.parse(win.stdout);
   assert.match(winJson.markdown, /\[Lines 1-10 of 121\]/);
+});
+
+test("brief reports an over-budget whole document with a budget note", (t) => {
+  const root = makeTempDir(t, "brief-over-");
+  write(root, "package.json", JSON.stringify({ name: "brief-over", private: true, version: "1.0.0" }));
+  for (let index = 0; index < 30; index += 1) {
+    write(root, `src/f${String(index).padStart(2, "0")}.ts`, `export const value${index} = ${index};\n`);
+  }
+  assert.equal(git(root, "init", "-q").status, 0);
+  assert.equal(git(root, "add", "-A").status, 0);
+  assert.equal(git(root, "commit", "-qm", "base").status, 0);
+  for (let index = 0; index < 30; index += 1) {
+    write(root, `src/f${String(index).padStart(2, "0")}.ts`, `export const value${index} = ${index + 1};\n`);
+  }
+  const res = run(root, ["brief", "--diff", "HEAD", "--max-tokens", "500", "--format", "json"]);
+  assert.equal(res.status, 0, res.stderr);
+  const parsed = JSON.parse(res.stdout);
+  assert.equal(parsed.overBudget, true, "the impact preamble exceeds the file-window budget");
+  assert.ok(parsed.usedTokens > 500);
+  assert.match(parsed.markdown, /Budget note: the selected source windows fit/);
 });
 
 

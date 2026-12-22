@@ -12,7 +12,7 @@ npm run check      # lint + typecheck + tests
 npm run build
 ```
 
-Node 18 or newer. There is no database, no service, and no build step beyond `tsup`.
+Node 18.3 or newer. There is no database, no service, and no build step beyond `tsup`.
 
 ## Before opening a pull request
 

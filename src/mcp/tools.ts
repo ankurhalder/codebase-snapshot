@@ -1567,13 +1567,13 @@ const validateTool: ToolSpec = {
       maxPartBytes: { type: ["string", "number"], description: 'Byte budget per part, for example 307200 or "300k".' },
       maxPartTokens: { type: ["string", "number"], description: 'Token budget per part, for example 32000 or "32k".' },
       skeleton: { type: "boolean", description: "Signature-compress JS/TS bodies." },
-      sarif: { type: "boolean", description: "Also write reports/audit.sarif." },
+      sarif: { type: "boolean", description: "Accepted for digest parity; snapshot_validate writes no files." },
       stripComments: { type: "boolean", description: "Remove comments from JS/TS bodies." },
       removeEmptyLines: { type: "boolean", description: "Drop blank lines from bodies." },
-      pack: { type: "string", enum: ["single", "xml", "json"], description: "Write one full-repository file." },
-      includeDiffs: { type: "boolean", description: "Also write reports/diff.md." },
-      includeLogs: { type: "integer", minimum: 1, maximum: 500, description: "Also write reports/log.md." },
-      tokenTree: { type: "boolean", description: "Also write reports/tokens.md." },
+      pack: { type: "string", enum: ["single", "xml", "json"], description: "Accepted for digest parity; snapshot_validate writes no files." },
+      includeDiffs: { type: "boolean", description: "Accepted for digest parity; snapshot_validate writes no files." },
+      includeLogs: { type: "integer", minimum: 1, maximum: 500, description: "Accepted for digest parity; snapshot_validate writes no files." },
+      tokenTree: { type: "boolean", description: "Accepted for digest parity; snapshot_validate writes no files." },
       root: ROOT_PROPERTY,
       outDir: OUT_DIR_PROPERTY,
       ...SCOPE_PROPERTIES,
@@ -1594,6 +1594,9 @@ const validateTool: ToolSpec = {
     const prepared = await prepare(args, context, workspaceOverrides(args));
     if (!prepared.ok) return prepared.outcome;
     const workspace = prepared.workspace;
+    if (args.mode !== undefined && args.mode !== "status" && args.mode !== "drift" && args.mode !== "audit") {
+      return failure('"mode" must be one of "status", "drift" or "audit".');
+    }
     const mode = args.mode === "status" || args.mode === "audit" ? args.mode : "drift";
     const read = readManifest(workspace);
     if (!read.ok) {
@@ -1681,14 +1684,21 @@ const validateTool: ToolSpec = {
         ["file(s) added since the snapshot", result.drift.missingInSnapshot.length],
         ["file(s) gone since the snapshot", result.drift.missingOnDisk.length],
         ["part file(s) damaged or missing", result.drift.partIssues.length],
+        ["file(s) that could not be read", result.drift.unreadable.length],
         ["setting(s) changed since the snapshot", result.drift.configMismatches.length],
         ["internal count(s) disagreeing", result.drift.totalsMismatches.length],
       ];
       for (const [label, count] of observations) if (count > 0) lines.push("  - " + count + " " + label);
       for (const error of result.errors.slice(0, 5)) lines.push("  - " + error);
+      if (result.errors.length > 5) {
+        lines.push("  … and " + (result.errors.length - 5) + " more error(s); see structured errors.");
+      }
       lines.push("Run snapshot_generate to refresh it.");
     }
     for (const warning of result.warnings.slice(0, 5)) lines.push("Note: " + warning);
+    if (result.warnings.length > 5) {
+      lines.push("… and " + (result.warnings.length - 5) + " more warning(s); see structured warnings.");
+    }
     return {
       text: lines.join("\n"),
       structured: {
@@ -1698,7 +1708,9 @@ const validateTool: ToolSpec = {
         parts: read.manifest.counts.partsCount,
         drift: summarizeDrift(result.drift),
         errors: result.errors.slice(0, 10),
+        errorsTotal: result.errors.length,
         warnings: result.warnings.slice(0, 10),
+        warningsTotal: result.warnings.length,
       } as unknown as JsonObject,
     };
   },

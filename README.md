@@ -92,7 +92,7 @@ npm install -D codebase-snapshot      # or add it to a project
 `codebase-snapshot` is the canonical name to script against; `snapshot` is the short command a
 global install provides.
 
-Requires **Node.js 18+**. Any npm client works — npm, yarn (classic and Berry with strict PnP), pnpm
+Requires **Node.js 18.3+**. Any npm client works — npm, yarn (classic and Berry with strict PnP), pnpm
 and bun. Published from GitHub Actions with [build
 provenance](https://docs.npmjs.com/generating-provenance-statements), so `npm audit signatures`
 verifies the tarball came from this repository at a tagged commit.
@@ -237,7 +237,7 @@ Everything an agent needs is available as data, and the tool can install its own
 ```bash
 npx codebase-snapshot describe --format json   # contract: workflow, options, exit codes
 npx codebase-snapshot skill --install          # into .agents, .claude and .cursor
-npx -y codebase-snapshot@0.23.0 mcp             # or serve it over MCP
+npx -y codebase-snapshot@0.24.0 mcp             # or serve it over MCP
 ```
 
 An agent told only "use `npx codebase-snapshot`" can read the contract, follow its ordered
@@ -311,7 +311,7 @@ others.
 | [Delta packs](https://github.com/ankurhalder/codebase-snapshot/blob/main/docs/delta.md) | `--delta`: only what changed since a base snapshot, with its importers |
 | [Task slices](https://github.com/ankurhalder/codebase-snapshot/blob/main/docs/slice.md) | `--slice`: only what the planner picks for a question, at a token budget |
 | [Signed snapshots](https://github.com/ankurhalder/codebase-snapshot/blob/main/docs/signing.md) | `--sign`: an Ed25519 signature over the manifest, verified by health |
-| [Benchmarks](https://github.com/ankurhalder/codebase-snapshot/blob/main/docs/benchmarks.md) | Reproducible token and time numbers for the three modes |
+| [Benchmarks](https://github.com/ankurhalder/codebase-snapshot/blob/main/docs/benchmarks.md) | Token counts and scripted timings (historical 0.22.6 baseline) |
 | [Security review](https://github.com/ankurhalder/codebase-snapshot/blob/main/docs/security-review.md) | Threat model, controls, tests and residual risks |
 | [Deploy](https://github.com/ankurhalder/codebase-snapshot/blob/main/docs/deploy.md) | Container, compose and systemd, with the token requirement |
 | [Migrating](https://github.com/ankurhalder/codebase-snapshot/blob/main/docs/migration.md) | What changed in 0.21.0: seven MCP tools, live reads, and the new flags |

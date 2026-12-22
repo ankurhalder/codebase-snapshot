@@ -68,7 +68,7 @@ function testGap(entry: ImpactTestFile): GuardGap {
 }
 
 function routeGap(entry: ImpactRoute): GuardGap {
-  return { kind: "route", path: safePath(entry.path), methods: [...entry.methods] };
+  return { kind: "route", path: safePath(entry.path), methods: entry.methods.map(safePath) };
 }
 
 /**
@@ -193,7 +193,17 @@ export function truncateGuardText(text: string, maxChars: number): string {
   if (text.length <= maxChars) return text;
   const marker = "\n… run codebase-snapshot guard --changed for the full list";
   const room = Math.max(0, maxChars - marker.length);
-  return text.slice(0, room).trimEnd() + marker;
+  // Cut on code-point boundaries and never leave a half-emitted `\uXXXX` escape
+  // (escapeControls renders controls in that literal form), so a truncated hook
+  // message cannot become invalid text or hide a control character.
+  let head = "";
+  for (const character of text) {
+    if (head.length + character.length > room) break;
+    head += character;
+  }
+  const tailEscape = /\\u[0-9a-fA-F]{0,3}$/.exec(head);
+  if (tailEscape !== null) head = head.slice(0, tailEscape.index);
+  return head.trimEnd() + marker;
 }
 
 /** Compact text for a model-facing hook. Never includes JSON or a full report. */

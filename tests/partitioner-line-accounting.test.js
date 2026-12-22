@@ -101,3 +101,29 @@ test("a part body that disagrees with the manifest accounting is reported", () =
   assert.equal(lying.problems.length, 1);
   assert.match(lying.problems[0], /manifest says 3 line\(s\), part holds 2/);
 });
+
+test("a part section with no manifest entry is reported as an orphan", () => {
+  const part =
+    "### FILE: a.ts\n" +
+    "- Meta: src/code | typescript | full | 1 lines (14 B)\n" +
+    "#### Content\n" +
+    "\u0060\u0060\u0060\u0060typescript\n" +
+    "const a = 1;\n" +
+    "\u0060\u0060\u0060\u0060\n" +
+    "### FILE: ghost.ts\n" +
+    "- Meta: src/code | typescript | full | 1 lines (20 B)\n" +
+    "#### Content\n" +
+    "\u0060\u0060\u0060\u0060typescript\n" +
+    "const ghost = 1;\n" +
+    "\u0060\u0060\u0060\u0060\n";
+  const file = {
+    relativePath: "a.ts",
+    part: "part-001.md",
+    includedBytes: Buffer.byteLength("const a = 1;", "utf8"),
+    includedLines: 1,
+  };
+  const checked = checkPartBodies([file], [{ filename: "part-001.md", markdown: part }]);
+  assert.equal(checked.checked, 1);
+  assert.equal(checked.problems.length, 1);
+  assert.match(checked.problems[0], /ghost\.ts.*no files\[\] entry/);
+});

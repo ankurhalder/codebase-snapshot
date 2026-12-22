@@ -1,6 +1,6 @@
 {
   "name": "codebase-snapshot",
-  "version": "0.23.0",
+  "version": "0.24.0",
   "mcpName": "io.github.ankurhalder/codebase-snapshot",
   "description": "Codebase snapshot for AI agents: turn a repo into token-budgeted Markdown, a manifest and line-numbered context; 7 MCP tools for Claude, ChatGPT, Cursor and CI.",
   "keywords": [
@@ -113,6 +113,7 @@
     "test": "node scripts/test-run.mjs",
     "test:coverage": "node scripts/test-run.mjs --experimental-test-coverage",
     "publish:create": "npm publish ./packages/create --access public",
+    "prepublishOnly": "npm run verify",
     "prepack": "npm run sync-docs && npm run build",
     "pack-check": "node scripts/pack-check.mjs",
     "sync-docs": "node scripts/sync-docs.mjs",
@@ -121,7 +122,7 @@
     "readme-lint": "node scripts/readme-lint.mjs",
     "seo-rank": "node scripts/seo-rank.mjs",
     "indexnow": "node scripts/indexnow.mjs",
-    "verify": "npm run check && npm run check:workflows && npm run sync-docs -- --check && npm run site && node scripts/check-site-links.mjs && npm run audit-site && npm run readme-lint && npm run pack-check",
+    "verify": "npm run check && npm run check:workflows && node scripts/sync-docs.mjs --check && npm run site && node scripts/check-site-links.mjs && npm run audit-site && npm run readme-lint && npm run pack-check",
     "snapshot": "node ./dist/bin.js generate",
     "snapshot:validate": "node ./dist/bin.js validate",
     "coverage-diff": "node scripts/coverage-diff.mjs",
@@ -142,6 +143,6 @@
     "tsup": "^8.3.0"
   },
   "engines": {
-    "node": ">=18.0.0"
+    "node": ">=18.3.0"
   }
 }

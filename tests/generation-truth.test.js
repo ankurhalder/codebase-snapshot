@@ -584,6 +584,10 @@ test("F1: compareManifests names the malformed side", (t) => {
   const bad = { counts: {}, files: [] };
   assert.throws(() => compareManifests(bad, good), /before/);
   assert.throws(() => compareManifests(good, bad), /after/);
+  assert.throws(
+    () => compareManifests({ counts: { totalFiles: 0, partsCount: 0 }, files: [], generatedAt: "x" }, good),
+    /fingerprint/
+  );
 });
 
 test("F1: a real diff still renders without `undefined`", () => {
@@ -878,7 +882,7 @@ test("PAR-001: validate masks paths recorded in a manifest", async () => {
 test("PAR-001: diff masks paths it prints and serializes", () => {
   const base = {
     generatedAt: "2026-01-01T00:00:00.000Z",
-    fingerprint: "fingerprint",
+    fingerprint: "f".repeat(64),
     counts: { totalFiles: 1, totalLines: 1, totalSizeBytes: 1, partsCount: 1 },
     files: [{ relativePath: "src/a.ts", hashSha256: "a".repeat(64) }],
   };

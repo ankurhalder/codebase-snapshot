@@ -39,6 +39,8 @@ export interface BriefFile {
 export interface BriefResult {
   markdown: string;
   usedTokens: number;
+  /** True when the whole document exceeds maxTokens; see the budget note. */
+  overBudget: boolean;
   files: BriefFile[];
   omitted: string[];
   impact: ImpactReport | null;
@@ -248,8 +250,23 @@ export function buildBrief(input: BriefInput): BriefResult {
     header.push(...[...new Set(omitted)].map((file) => "- " + display(file) + " — did not fit the brief budget or is unavailable"));
     header.push("");
   }
-  const markdown = collapseBlankLines(header.join("\n")) + "\n";
-  return { markdown, usedTokens: estimateTokens(markdown), files, omitted: [...new Set(omitted)], impact };
+  let markdown = collapseBlankLines(header.join("\n")) + "\n";
+  let usedTokens = estimateTokens(markdown);
+  const overBudget = usedTokens > maxTokens;
+  if (overBudget) {
+    // --max-tokens bounds the source-window selection, not the trust/impact/diff
+    // preamble or the omission list. Say so in the document rather than letting
+    // a caller assume the whole brief fits a window it does not.
+    header.push(
+      "> Budget note: the selected source windows fit the --max-tokens budget, but this whole",
+      "> brief (" + usedTokens + " estimated tokens) exceeds it because the trust/impact/diff",
+      "> preamble and omission list are not counted against that budget.",
+      ""
+    );
+    markdown = collapseBlankLines(header.join("\n")) + "\n";
+    usedTokens = estimateTokens(markdown);
+  }
+  return { markdown, usedTokens, overBudget, files, omitted: [...new Set(omitted)], impact };
 }
 
 /**

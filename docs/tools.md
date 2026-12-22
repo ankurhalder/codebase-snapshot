@@ -1,13 +1,20 @@
 # MCP tools
 
 The server exposes **7 tools**. This page is the reference: what each answers, what it costs, and
-a call it accepts. Every read-only tool works against the live index by default: a current
-`manifest.json` is reused, changed files are overlaid in memory, and a repository with no snapshot
-is scanned without writing one. Pass `"live": false` to require the persisted snapshot.
+a call it accepts. `snapshot_impact`, `snapshot_context`, `snapshot_locate` and `snapshot_read`
+work against the live index by default: a current `manifest.json` is reused, changed files are
+overlaid in memory, and a repository with no snapshot is scanned without writing one. Pass
+`"live": false` to require the persisted snapshot on those four. `snapshot_validate` and
+`snapshot_explain` read the persisted snapshot by design and do not take `live`; a missing
+manifest is their answer, not a reason to scan.
 
-`snapshot_generate` is the only writable tool. Every structured response carries a `trust`
-envelope with `indexSource`, `freshness`, `coverage`, redaction and omission counts, and named
-reasons when coverage is partial.
+`snapshot_generate` is the only writable tool. `snapshot_impact`, `snapshot_context`,
+`snapshot_locate`, `snapshot_read` and `snapshot_validate` carry a `trust` envelope (or a drift
+summary) describing index source, freshness, coverage, redaction and omission counts, with named
+reasons when coverage is partial. `snapshot_generate` reports its manifest instead, and
+`snapshot_explain` is a single-path answer without a trust block. `snapshot_validate` also
+accepts generate's artifact/transform flags for config-digest parity; it is read-only and writes
+nothing.
 
 ## The seven tools
 

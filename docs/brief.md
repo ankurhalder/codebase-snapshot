@@ -26,8 +26,13 @@ requires the persisted snapshot.
 3. For a change: changed files, symbol-pruned affected files, routes, candidate tests and warnings.
 4. For a diff: the diff hunks, passed through the same span-masking redaction as every other artifact.
    No raw credential excerpt is copied into the brief.
-5. Bounded source windows for the files that matter, until `--max-tokens` is reached.
+5. Bounded source windows for the files that matter, selected against `--max-tokens`.
 6. A named list of files that did not fit or are unavailable. Nothing is dropped silently.
+
+`--max-tokens` bounds the **source-window selection**, not the whole document: the trust stamp,
+impact/diff preamble and the final omission list are outside that budget. When the finished
+document still exceeds the number, the brief says so in a `Budget note` and returns
+`overBudget: true` with the real `usedTokens`; it never claims to fit a window it does not fit.
 
 `--format pr-comment` renders the affected-file list and details as a collapsible GitHub comment.
 `--out` writes inside the repository only; a path that escapes through `..` or a link is refused.
@@ -40,12 +45,12 @@ requires the persisted snapshot.
 | :-- | :-- |
 | `--diff <ref>` | Compare the working tree with a git ref. |
 | `--paths <a,b>` | Treat repository-relative paths as the change. |
-| `--max-tokens <n>` | Token budget for the assembled brief (default 12000, minimum 500). |
+| `--max-tokens <n>` | Budget for the selected source windows (default 12000, minimum 500). The preamble and omission list are not counted; `overBudget` reports when the whole brief exceeds it. |
 | `--lines-per-file <n>` | Line window per file (default 80). |
 | `--include-tests` | Include candidate tests, not only production impact. |
 | `--copy` | Copy the finished brief to the clipboard. |
 | `--out <path>` | Write the brief to a repository-relative path. |
-| `--format json` | Return `{ markdown, usedTokens, files, omitted, trust }` and keep stdout parseable. |
+| `--format json` | Return `{ markdown, usedTokens, overBudget, files, omitted, trust? }` and keep stdout parseable; `trust` is absent when no live index or impact report supplied one. |
 | `--format pr-comment` | Render collapsible PR-comment sections. |
 | `--no-cache` | Bypass the OS live-index summary cache. |
 | `--no-live` | Require the generated snapshot. |

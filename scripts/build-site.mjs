@@ -168,6 +168,7 @@ const TITLES = {
   "codebase-context-tools": "Best codebase context tools for AI agents: 2026 comparison",
   tools: "MCP tools for codebase context: 7 calls, 6 read-only",
   health: "Snapshot health: hashes, secrets and drift checks",
+  guard: "Change Guard: untouched consumers, tests and routes",
   serve: "Local snapshot server and MCP endpoint",
   remote: "Snapshot a remote Git repository safely",
   delta: "Incremental snapshots: send only what changed",
@@ -203,8 +204,8 @@ const DESCRIPTIONS = {
     "Install with npm, yarn, pnpm or bun, or run it with npx. Node 18+. A global install gives " +
     "you the short `snapshot` command.",
   cli:
-    "Every command and option: generate, validate, report, impact, brief, setup, init, explain, " +
-    "diff, describe and skill, with their defaults and exit codes.",
+    "Every command and option: generate, validate, report, health, impact, guard, brief, setup, " +
+    "init, explain, diff, describe, skill, mcp, serve and update.",
   impact:
     "A verified change-impact report: symbol-pruned reverse imports, per-hop evidence, candidate " +
     "tests, routes and the limits of the answer.",
@@ -234,6 +235,9 @@ const DESCRIPTIONS = {
   health:
     "Audit a generated snapshot: part hashes, artifact claims, unmasked secrets, host paths, " +
     "token accounting and freshness, with a score and a strict exit code.",
+  guard:
+    "A change guard for agents: untouched importers, candidate tests and routes after an edit, " +
+    "as a hook-safe note with configurable ceilings.",
   serve:
     "A local page to generate a snapshot, read the brief and download the zip. The same " +
     "process serves MCP, with a bearer token and a loopback bind by default.",
@@ -329,6 +333,9 @@ const ORDER = [
   "output",
   "agent",
   "mcp",
+  "tools",
+  "guard",
+  "health",
   "troubleshooting",
   "how-to-feed-a-repo-to-claude",
   "repo-to-llm",
@@ -357,6 +364,9 @@ const LABELS = {
   output: "Output",
   agent: "AI agents",
   mcp: "MCP server",
+  tools: "MCP tools",
+  guard: "Change Guard",
+  health: "Snapshot health",
   troubleshooting: "Troubleshooting",
   "how-to-feed-a-repo-to-claude": "Feeding a repo to an LLM",
   "repo-to-llm": "Repo to LLM",

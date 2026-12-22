@@ -178,13 +178,16 @@ diff the manifest only when you need to know that a run happened.
 | `totals` | Bookkeeping: `{ candidateFiles, includedFiles, fullFiles, previewFiles, skippedFiles, totalSourceBytes, totalContentBytes, sourceLines, emittedLines, estimatedTokens, partCount, warningCount, redactedLines }`. `sourceLines` is the source line count before previews and part budgets; `emittedLines` is what the parts actually carry. `redactedLines` counts the lines whose values were masked — one per line, not one per matching rule — and is what the summary's `Redacted:` line prints. |
 | `fingerprint` | Stable hash of the snapshot content **and** the settings that shaped it. Two runs over unchanged input and unchanged settings produce the same value; changing the budget, a preset, a layer rule or the secret rules moves it, because the parts move too. It is recomputed by `validate` from `files[]` and `config.digest`, so an edited file list cannot keep the recorded value — and because the partitioner may change a file's `inclusionMode` after the fingerprint is taken, the mode is not part of the hash. |
 | `validation` | `{ status: "passed" \| "failed", errors: [] }` for the run's own integrity check. |
-| `artifacts` | A digest of every artifact the run wrote: `readme`, `prompt`, `navigation`, `projectTree`, `audit`, `selection` (slice or budget runs), `fullJson`, `fullMarkdown`, `fullXml` and `sarif`, each `{ byteSize, sha256 }` when present. `validate` requires each recorded file to exist and match, so deleting the README or the navigation index is a failure rather than a silent omission. Monolith entries are `null` when the file was not written; a key absent for an older manifest is not drift. |
+| `artifacts` | A digest of every artifact the run wrote: `readme`, `prompt`, `navigation`, `projectTree`, `audit`, `selection` (slice or budget runs), `diff`, `log`, `tokenTree`, `fullJson`, `fullMarkdown`, `fullXml` and `sarif`, each `{ byteSize, sha256 }` when present. `validate` requires each recorded file to exist and match, so deleting the README or the navigation index is a failure rather than a silent omission. Monolith entries are `null` when the file was not written; a key absent for an older manifest is not drift. |
 | `layers`, `kinds` | File counts per layer and per kind. |
 | `indexes` | Cross-references: `routes`, `components`, `handlers`, `features`, `imports`, `directives`. `imports.byFile` holds one entry per file whose import edges are known — including a previewed or oversized file, whose specifiers are still extracted because they are what makes it a dependent. Such an entry has `exportsOmitted: true`: its `exports` list was never read, and an empty array there would claim "no exports". |
 | `parts` | One entry per part (below). |
 | `files` | One entry per included file (below). |
 | `skipped` | One entry per excluded file (below). Every scanned path appears in `files` or here: the generator asserts it, so a file cannot vanish between the two. |
 | `incomplete` | One entry per included file whose body is **not the whole file**: `{ relativePath, part, reason, omittedRanges, omittedLines, includedLines, lines }`. `reason` is `large-file-budget`, `part-budget` or `section-metadata`; `omittedRanges` are 1-based inclusive line ranges that are missing or partial. Empty is the normal case and is written as an empty array — a consumer asks "was anything lost?" without reading four hundred file entries. |
+| `source` | Present for `generate --remote`: `{ url, host, owner, repo, ref, commit, fetchedAt }`; `ref` is `null` unless `--ref` or a URL `#fragment` named one. |
+| `selfReference` | Present in the embedded copy of a JSON monolith: explains why its `artifacts.fullJson` digest is `null` and points at `manifest.json` for the real digest. |
+| `budget` / `slice` / `delta` | Present when `--budget-tokens`, `--slice` or `--delta` narrowed the run; each records the question/budget/base, kept paths and dropped-path accounting. |
 | `warnings` | Non-fatal observations that may change how you read the snapshot — a disabled artifact, a file too large to parse, a transcoded file, a throwing `hooks.afterGenerate`. Masked values are **not** warnings: they are counted in `totals.redactedLines` and listed per line in `reports/audit.md`. |
 
 ### `parts[]`
@@ -344,6 +347,10 @@ Reasons, and what each one means:
 | `read-error` | It could not be read. |
 | `not-file` | It is a directory, socket or FIFO. A directory that belongs to another repository is reported as `nested-repository` instead. |
 | `nested-repository` | It is a nested checkout or a submodule: a directory whose contents are tracked by a different repository, so they are not part of this codebase. |
+| `missing` | It is tracked by git but absent from disk (deleted without staging); distinct from `read-error`, where it exists but could not be read. |
+| `unchanged` | `--changed-since`, `--staged` or `--delta` excluded it because its content did not change; it is not a user-exclude or a skip for cause. |
+| `not-selected` | `--slice` or `--budget-tokens` chose not to spend budget on it. |
+| `deleted` | `--staged` saw a deletion in the index: the path is in the next commit's parent, not in the next commit, so there is no blob to read. |
 
 Every path the scanner discovers is recorded — nothing is dropped silently, in either discovery
 mode. Inside a git repository the candidate list comes from git, which applies `.gitignore`

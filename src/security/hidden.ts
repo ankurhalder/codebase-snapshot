@@ -18,16 +18,27 @@ export interface HiddenTextScan {
   removedDigest: string | null;
 }
 
-const ZERO_WIDTH = /[\u200B-\u200F\u2060-\u2064\uFEFF]/g;
-const BIDI_CONTROL = /[\u202A-\u202E\u2066-\u2069]/g;
-const HTML_COMMENT = /<!--([\s\S]*?)-->/g;
+// Invisible format characters beyond the common zero-width set: soft hyphen,
+// tag characters, variation selectors, deprecated format controls and the
+// shorthand-format blocks. A keyword split by any of these is still a keyword.
+const ZERO_WIDTH = /[\u00AD\u180E\u200B-\u200F\u2060-\u2064\u206A-\u206F\uFE00-\uFE0F\uFEFF\u{1BCA0}-\u{1BCA3}\u{E0000}-\u{E007F}\u{E0100}-\u{E01EF}]/gu;
+const BIDI_CONTROL = /[\u061C\u202A-\u202E\u2066-\u2069]/g;
+// `--!>` is a valid HTML comment close; an unterminated comment runs to EOF.
+const HTML_COMMENT = /<!--([\s\S]*?)(?:--!?>|$)/g;
 
 /**
  * Instructions hidden in an HTML comment are the common GitHub-README injection.
  * Keep the match deliberately narrow: a normal explanatory comment must survive.
  */
 function looksLikeInstruction(body: string): boolean {
-  const text = body.replace(/\s+/g, " ").trim();
+  // Match the visible text: an instruction split by a zero-width or bidi
+  // character is the same instruction, and the later strip would return it
+  // readable if the comment pass did not recognise it.
+  const text = body
+    .replace(ZERO_WIDTH, "")
+    .replace(BIDI_CONTROL, "")
+    .replace(/\s+/g, " ")
+    .trim();
   if (text.length === 0) return false;
   return (
     /\b(ignore|disregard|forget)\b[^.]{0,100}\b(previous|prior|above|earlier)\b/i.test(text) ||

@@ -30,7 +30,10 @@ npx codebase-snapshot --autopilot
 
 Sets the project up — config, npm scripts, devDependency, `.gitignore`, install — and generates,
 with no prompts. It keeps an existing config, and `--no-install` avoids touching the lockfile.
-`setup` is the same operation as a command word.
+`setup` is the same first-run flow as a command word and accepts setup-only flags such as
+`--install-hook`, `--no-install` and `--preset`; `generate --autopilot` is the default-command
+form and does not accept those. Neither path runs `validate` afterwards; keep step 3 explicit if
+you need the drift check.
 
 ### Reviewing a change
 
@@ -52,12 +55,15 @@ walk hit a limit. For a reviewer-ready pack, use `brief --diff <ref>`. The MCP e
 ### Do not rely on the bare command
 
 ```bash
-npx codebase-snapshot          # ❌ in an unconfigured project this exits 2
+npx codebase-snapshot          # ❌ in an unconfigured project with no terminal this exits 2
 ```
 
 An agent has no terminal, so the guided first run cannot ask its question and refuses instead of
 generating with settings nobody chose. That exit `2` is the tool being honest, not broken: say
-which setup you want — `--autopilot`, `init --yes`, or `generate` on the documented defaults.
+which setup you want — `--autopilot`, `init --yes`, or an explicit `generate` on the documented
+defaults (which is treated as that instruction; add `--no-config` to make it deliberate). The
+bare-command refusal only applies when no config and no prior snapshot exist; an empty directory
+or a `--cwd` with no files can exit `1` first.
 
 ## The contract
 
@@ -69,7 +75,7 @@ which setup you want — `--autopilot`, `init --yes`, or `generate` on the docum
 | `workflow` | An ordered six-step procedure: verify → understand → configure → generate → verify output → consume. |
 | `commands` | Every command with what it does, its positionals and its exit codes. |
 | `options` | Every option with its type, default, which commands it applies to, and a summary. |
-| `exitCodes` | `0` success, `1` drift or refused generation, `2` usage error. |
+| `exitCodes` | `0` success, `1` drift/refused generation/newer update, `2` usage error, an unconfigured bare first run without a terminal, unreachable `update` registry, or `health --strict` critical failure. |
 | `presets` | All 25, with priority, recommended budget and ecosystem ignores. |
 | `artifacts` | Each artifact with its on/off default and what it contains. |
 | `config` | Every config filename and every setting with its default. |
@@ -169,8 +175,9 @@ default, secrets redacted, the output directory being tool-owned.
   files; by default they are excluded and recorded as `sensitive-file` in `manifest.skipped[]`.
 - **Do not work around redaction.** If a value is masked, ask the user rather than reading the
   original file.
-- **Do not assume exit 2 means the repository is broken.** It means the command was wrong.
-  Re-read the contract.
+- **Do not assume exit 2 means the repository is broken.** It covers a bad flag/value, an
+  unconfigured bare first run with no terminal, an unreachable `update` registry, and
+  `health --strict` on a critical failure. Re-read the contract.
 - **Do not treat a bare `npx` that prints nothing as a repository problem.** A stale global
   install shadows `npx`; see [Troubleshooting](troubleshooting.md#the-command-does-nothing).
 

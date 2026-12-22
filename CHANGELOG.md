@@ -30,6 +30,79 @@ deprecated with an explanatory message instead. `latest` has pointed at 0.9.0 si
 
 ---
 
+## 0.24.0
+
+**Audit hardening release: the confirmed findings from the full-codebase audit, fixed with
+regression tests, plus release, documentation and packaging corrections.**
+
+The one compatibility break is the Node floor; the rest is behaviour hardening and honesty fixes.
+
+- **Breaking — Node.js 18.3 is now the declared floor.** `engines.node` is `>=18.3.0` in the
+  package and the create package, and matches the APIs actually used (`util.parseArgs`,
+  `closeAllConnections`). The pull-request and publish matrices now test 18.3.0 exactly as well as
+  the latest 18/20/22, so the claim is exercised at its boundary. `contract.requires.node` is
+  updated to match.
+- **Resolved-config discrimination fixed.** A fully spelled user config using the documented
+  `secretRules` alias was mistaken for a resolved config; `generateSnapshot(raw)` then skipped
+  default redaction and emitted an AWS key in clear. `isResolvedConfig` now requires the
+  resolved-only `customSecretRules` shape as well as compiled `secretRules`; a regression test
+  runs a maximal user config through `generateSnapshot` and checks both the built-in and custom
+  rules fire.
+- **Staged diff redaction fixed.** Old-side full-file context read `HEAD<path>` instead of
+  `HEAD:<path>` (and the old index ref was missing its colon), so staged PEM/split-secret context
+  never reached the redactor; the staged new side also read the worktree rather than the index.
+  Both sides now use `:./`/`HEAD:./` blob reads; a staged PEM regression test asserts the removed
+  old-side body lines are masked.
+- **Remote host policy is enforced in the library.** `cloneRepository()` now calls
+  `assertPublicHost` itself unless `allowPrivate: true`, and refuses `file:` sources without
+  `allowPrivate`. `--ref`, `--keep-clone` and `--allow-private` now warn when used without
+  `--remote` instead of being silently ignored.
+- **Brief budget honesty.** `--max-tokens` bounds the selected source windows; the trust/impact/
+  diff preamble and omission list were never counted, so a 500-token request could return ~4,200
+  tokens with no signal. The brief now returns `overBudget` and appends a `Budget note` when the
+  whole document exceeds the budget; the CLI JSON includes `overBudget`, and help, contract and
+  docs describe the actual boundary.
+- **Output and boundary hygiene.** `compareManifests` validates fingerprint/parts/layers/
+  hashSha256 and names the malformed side instead of throwing; impact base values and exclusion
+  reasons, guard route methods (and partial `\uXXXX` truncation), selection table cells and
+  Windows drive-relative `cwd` values are escaped or refused; hidden-instruction scanning now
+  catches keywords split by zero-width/bidi/tag/variation characters, `--!>` and unterminated
+  comments, and removes the additional invisible format sets.
+- **Verification accounting.** `verifyInMemory` now rejects orphan part sections, checks
+  `includedFiles` by identity rather than count, and rejects bodies whose omitted ranges cannot
+  account for the missing lines (transform modes are exempt). `checkPartBodies` reports orphan
+  sections; new tests cover the orphan and staged paths.
+- **Hook installation.** `init --dry-run --install-hook` no longer writes a hook; a foreign hook
+  that merely contains the marker string is never overwritten; writes go through a sibling temp
+  file and rename so a swapped symlink cannot redirect them; a chmod failure is reported as a
+  note on a written hook; and the hook message distinguishes staleness from validation errors.
+- **Workspace safety.** Member names are case-folded for collision checks, failed members are
+  recorded in `WORKSPACE.json#failed`, and an existing non-workspace `WORKSPACE.json` is refused
+  instead of overwritten.
+- **Release and CI gates.** Added `prepublishOnly: npm run verify`; `publish-train.yml` now checks
+  the manifest version against each tag and runs the full gate before uploading; CodeQL runs on
+  pull requests; publish/train/MCP workflows share one concurrency group and the MCP publish job
+  is gated to this repository and a release/main workflow run; the PR/publish matrices include
+  the exact 18.3.0 floor.
+- **MCP contract and validation.** `snapshot_validate` rejects unknown `mode` instead of
+  coercing to `drift`, reports unreadable files, truncation counts, and the contract/schema now
+  state that write-shaped flags are accepted only for digest parity and write nothing. New MCP
+  tests cover zero-width/format-character and unterminated-comment hidden instructions.
+- **Agent skill and docs.** The skill and contract compare major.minor before 1.0 (the old
+  check compared major only; every 0.x release passed), document the bare-command vs explicit
+  `generate` first-run difference, exit-code reality, and the `.mcp.json` gitignore boundary.
+  `docs/cli.md`, `brief.md`, `tools.md`, `serve.md`, `guard.md`, `remote.md`, `configuration.md`,
+  `install.md` and the PROMPT/README help were corrected to match the code. `PROMPT.md`
+  generation now uses a fence longer than any owner backtick run, counts monoliths in the
+  delivery arithmetic, names the actual monolith formats, never prints “about 0 parts”, and
+  reports list truncation.
+
+Verified locally with `npm run typecheck`, `npm run lint`, `npm run build`, the full test suite,
+`npm run pack-check` and the docs/site checks (see the release verification notes in the
+repository).
+
+---
+
 ## 0.23.0
 
 **Security and API-safety line: the audit fixes, batched instead of another 0.22 patch.**
@@ -41,10 +114,12 @@ This is a breaking release for one public API and a security hardening release f
   failure. The CLI and browser callers already pass a fresh temporary directory, so their behaviour
   is unchanged. External callers must pass a new or empty directory, or create one with
   `makeCloneDirectory()`.
-- **All trailing-slash regular expressions are gone.** The CodeQL #39 fix patched `explain`; the
-  same trailing-slash pattern remained in ten other call sites. They now use a linear
-  `stripTrailingSlashes` / `stripLeadingAndTrailingSlashes` helper, with no regex backtracking on
-  attacker-controlled paths or ignore patterns.
+- **Product source has no trailing-slash regular expressions.** The CodeQL #39 fix patched
+  `explain`; the same trailing-slash pattern remained in ten other `src/` call sites. They now use
+  a linear `stripTrailingSlashes` / `stripLeadingAndTrailingSlashes` helper, with no regex
+  backtracking on attacker-controlled paths or ignore patterns. (The release/site maintenance
+  scripts under `scripts/` still contain a few trailing-slash regexes; they are not product
+  source and are not on the scanner path.)
 - **Root permission tests are honest.** A test that chmods a file or output directory now probes
   whether the host actually enforces the mode and skips instead of failing as root.
 - **Benchmark document corrected.** Current 0.22.6 numbers replace the stale 0.21.0 local table;

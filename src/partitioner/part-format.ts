@@ -233,6 +233,7 @@ export function checkPartBodies(
   let checked = 0;
   for (const part of parts) {
     const sections = parsePartSections(part.markdown);
+    const matchedSections = new Set<number>();
     for (const file of files) {
       if (file.part !== part.filename) continue;
       const section = findSection(sections, file.relativePath);
@@ -240,6 +241,7 @@ export function checkPartBodies(
         problems.push(file.relativePath + " has no section in " + part.filename);
         continue;
       }
+      matchedSections.add(sections.indexOf(section));
       bodyByPath.set(file.relativePath, section.body);
       checked += 1;
       const bytes = Buffer.byteLength(section.body, "utf8");
@@ -251,6 +253,16 @@ export function checkPartBodies(
       } else if (bodyLines !== file.includedLines) {
         problems.push(
           file.relativePath + ": manifest says " + file.includedLines + " line(s), part holds " + bodyLines
+        );
+      }
+    }
+    // A section in the part with no files[] entry is an orphan: the reverse walk
+    // above never sees it, so a hand-edited or mis-assigned part could carry a
+    // body the manifest does not account for and still pass verification.
+    for (let index = 0; index < sections.length; index += 1) {
+      if (!matchedSections.has(index)) {
+        problems.push(
+          part.filename + " has a section for " + sections[index].path + " with no files[] entry"
         );
       }
     }

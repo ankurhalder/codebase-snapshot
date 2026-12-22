@@ -9,7 +9,8 @@ node scripts/benchmark.mjs /path/to/repo "the question to slice for"
 ```
 
 The run below used the default question, on this repository at **0.22.6 on 2026-12-06** (before
-the 0.23.0 API-safety changes): 243 files,
+the 0.23.0 API-safety changes; it is a historical baseline and has not been re-measured for
+0.24.0 — run the script above for current numbers): 243 files,
 810,120 estimated tokens in full.
 
 | Mode | Files | Parts | Tokens | vs full | Time |

@@ -26,13 +26,17 @@ Serving http://127.0.0.1:4788/
    the browser and the terminal produce the same snapshot. An executable config is refused rather
    than run: this process does not execute repository code on a page's request. A remote clone's
    `outDir` and `tmpDir` are forced to the clone, and its hooks are stripped, so repository data
-   cannot choose a path on the host.
+   cannot choose a path on the host. For a remote URL the fetched repository's configuration is
+   **not loaded at all** — `outDir`, `tmpDir`, hooks, includes, redaction rules and every other
+   setting are forced to the server's defaults, just as `generate --remote` does.
 3. **Preview.** The brief (`PROMPT.md`) and the file list come back from the written snapshot, not
    from the working tree. If the snapshot is wrong, the page shows the wrongness.
 4. **See the health score.** The page audits what it just wrote and shows the score, with the
    failed checks named. `GET /api/health?path=…` re-runs the audit for the snapshot on screen.
-5. **Download.** The zip is the snapshot directory, stored entries, no compression — the same bytes
-   the agent would read.
+5. **Download.** The zip contains only the files the manifest declares (parts, reports, monoliths
+   and the rest), read through confined paths; it is not a raw archive of the whole snapshot
+   directory. Entries are stored uncompressed, with CRC and UTF-8 names, so it is the same bytes
+   an agent would read.
 
 ## What the API may read
 
@@ -56,7 +60,9 @@ repository code.
 The page is HTML and is served without a token; everything that reads or writes a repository needs
 `Authorization: Bearer <token>`. The page asks for the token and keeps it in `localStorage`, so
 serving `/` can never leak the credential. `--token` chooses one; `--no-auth` turns the requirement
-off and is refused on a non-loopback bind.
+off and is refused on a non-loopback bind. For EventSource compatibility, `/sse` and `/messages`
+also accept `?token=<value>`; that convenience puts the token in browser history, proxies and
+Referer headers, so prefer the `Authorization` header where the client can send one.
 
 ## The same process serves MCP
 
@@ -79,8 +85,11 @@ rendered into the page.
 | Request body | 64 KiB (API), 2 MiB (MCP) | A page cannot post a file at the server. |
 | Brief preview | first 64 KiB of `PROMPT.md` | Bounded response, always. |
 | File list | first 400 files in the page | The JSON carries every file; the page renders a window. |
-| CORS | loopback origins only | A page on another origin cannot read the repository. |
+| CORS | loopback origins only (extra origins via `--allow-origin` on `mcp --http`) | A page on another origin cannot read the repository; `Vary: Origin` is sent with CORS responses. `serve` itself has no `--allow-origin` flag; run `mcp --http` for custom origins. |
 | Remote URLs | https, public addresses only | The same shallow clone and SSRF guard as `generate --remote`; `serve --allow-private` opts out deliberately. |
+| Rate limit | 120 requests per 10 s per client | Generation is CPU/disk-heavy; a page cannot queue unbounded work. |
+| Concurrent jobs | 2 | Extra generate requests are refused rather than piling up clones and writes. |
+| Other endpoints | `/healthz` (unauthenticated liveness), `/sse` and `/messages` (MCP over SSE), `POST /mcp` | Health is only a liveness answer; the SSE pair authenticates with Bearer or the query token above. |
 
 It writes nothing except the snapshot the Generate button asks for, and it never reads outside the
 path you typed.
